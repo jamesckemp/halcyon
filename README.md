@@ -2,7 +2,7 @@
 
 A ship in a bottle that runs in the browser. Pick the weather, and the sea, sails, and ship respond to it.
 
-**[See it live](https://ship-in-a-bottle.space.fast/)** (it's about a 36 MB download, so give it a moment)
+**[See it live](https://halcyon.space.fast/)** (it's about a 36 MB download, so give it a moment)
 
 ![The Halcyon under sail in a glass bottle on a desk](docs/halcyon.jpg)
 

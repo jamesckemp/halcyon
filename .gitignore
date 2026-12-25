@@ -8,7 +8,5 @@ blender/**/downloads
 blender/ship/build
 blender/room/tex
 __pycache__
-.spacefast/state.json
-/.spacefast-*
-.spacefast/.spacefast-*
-.spacefast/.space-link-*.tmp
+.spacefast/
+.spacefast-*
