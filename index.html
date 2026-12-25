@@ -20,6 +20,8 @@
   </nav>
   <fieldset id="glass"><legend>Weather</legend><div id="scale"></div><div id="ticks" aria-hidden="true"><b id="needle"></b></div></fieldset>
 </div>
+<noscript><style>#veil{display:none}</style><p style="position:fixed;inset:0;display:grid;place-content:center;margin:0;padding:24px;text-align:center">Halcyon is drawn by a script. Turn JavaScript on to see the ship.</p></noscript>
+<script>setTimeout(function () { if (!window.halcyonStarted) document.getElementById('loadmsg').textContent = 'The ship could not be loaded. Reload the page to try again.'; }, 15000)</script>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

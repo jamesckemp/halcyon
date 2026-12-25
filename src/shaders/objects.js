@@ -67,9 +67,11 @@ void main(){if(uClip>.5&&vP.y<-.05)discard;vec3 V=normalize(vP-uCamL);vec3 N=nor
  {vec3 n=texture(tNor,vUv).xyz*2.-1.;N=perturb(N,vP,vUv,n,uNScale);}
 #endif
  if(dot(N,V)>0.)N=normalize(N-V*(dot(N,V)+.01));
- {vec3 x=dFdx(vN),y=dFdy(vN);float v=.5*(dot(x,x)+dot(y,y));ro=pow(min(pow(ro,4.)+min(v,.6),1.),.25);} // rods and rails under a pixel wide must not sparkle
+ vec3 x=dFdx(vN),y=dFdy(vN);{float v=.5*(dot(x,x)+dot(y,y));ro=pow(min(pow(ro,4.)+min(v,.6),1.),.25);} // rods and rails under a pixel wide must not sparkle
  vec3 L=shade(vP,N,Ng,V,alb,ro,me,ao,ign(gl_FragCoord.xy));
  if(uGlow>0.)L+=uLantCol*uGlow*uEmisC*(.6+.4*pow(saturate(dot(N,-V)),2.));
+ // the lit crest of a spar fills a sliver of a pixel: no brighter there than its paint in full light, or it breaks into dashes
+ else{float w=smoothstep(.15,.8,length(abs(x)+abs(y))),l=max(L.r,max(L.g,L.b)),c=.10+max(.9*uSnowCover*saturate(Ng.y),max(alb.r,max(alb.g,alb.b)));L*=mix(1.,min(1.,c/max(l,1e-4)),w);}
  o=vec4(L,1.);}`);
 
 export const depthFrag = `void main(){}`;
@@ -145,7 +147,8 @@ void main(){
  vec3 af=ambient(vP,N),ab=ambient(vP,-N);E+=af*alb*(1.-tr)*.9+ab*tint*tr*.9;E+=waterBounce(vP,vec3(N.x,-.35,N.z),1.)*alb;
  vec3 f=uFlashPos-vP;float fd=dot(f,f);E+=uFlashCol*alb*(.35+.65*abs(dot(N,f))/sqrt(fd))/(fd+200.);E+=lanterns(vP,N,.5)*alb;
  vec3 L=E/PI;L+=directSpec(N,V,uDirA,vec3(.03),.45)*uColA*sa*(.3+wet);
- if(uSnowCover>0.)L=mix(L,vec3(.88)*(uColA*sa*.3+uColB*sb*1.1+ambient(vP,vec3(0,1,0)))/PI,uSnowCover*max(smoothstep(.5,.9,N.y)*.4,vInfo.z<.5?(1.-smoothstep(.8,1.3,vUv.y*vSize.y+1.1*vnoise(vP*1.1)))*.95:0.));
+ if(uSnowCover>0.&&vInfo.z<.5){float e=vUv.y*vSize.y,d=e+.75*vnoise(vP*1.1)+.45*vnoise(vP*3.7)+.18*vnoise(vP*11.),k=1.-smoothstep(.95,1.35,d),lip=smoothstep(.6,1.25,d); // a drift lies along the head: broken edge, shaded lip, a shadow under it
+  L*=1.-.28*uSnowCover*smoothstep(1.75,1.3,d)*(1.-k);vec3 s=vec3(.88)*(uColA*sa*.3+uColB*sb*mix(1.15,.55,lip)+ambient(vP,vec3(0,1,0))*mix(1.,.7,lip))/PI;L=mix(L,s,uSnowCover*k*.95);}
  o=vec4(L,1.);}`);
 
 /* ---------- the room ---------- */
@@ -174,7 +177,7 @@ uniform sampler2D tEmi;
 vec3 ph(sampler2D t,vec4 m,vec3 P,vec3 L){vec2 x=P.xz-L.xz/L.y*(P.y-DESKY);vec2 u=(x-m.xy)/m.zw;vec2 e=smoothstep(vec2(0.),vec2(.05),u)*smoothstep(vec2(0.),vec2(.05),1.-u);vec2 k=uOrthoView>.5?vec2(0.):normalize(L.xz)*.13/m.zw;vec3 c=vec3(textureLod(t,u-k,0.).r,textureLod(t,u,0.).g,textureLod(t,u+k,0.).b);return mix(vec3(1.),c,e.x*e.y*step(P.y,-14.));}
 // the window is as wide as it is far away: what it throws through the bottle has no sharp edge
 float phWide(sampler2D t,vec4 m,vec3 P,vec3 L){vec2 x=P.xz-L.xz/L.y*(P.y-DESKY);vec2 u=(x-m.xy)/m.zw;vec2 e=smoothstep(vec2(0.),vec2(.12),u)*smoothstep(vec2(0.),vec2(.12),1.-u);return mix(1.,textureLod(t,u,5.).g,e.x*e.y*step(P.y,-14.));}
-void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;vec3 Ng=N;
+void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=normalize(vN);if(gl_FrontFacing==(uOrthoView>.5))N=-N;vec3 Ng=N; // the map of the desk is drawn mirrored, which turns every face about
  vec3 alb=uBase*vC;float ro=uRM.x,me=uRM.y;float al=1.;
 #ifdef MAP
  vec4 m=texture(tMap,vUv);alb*=m.rgb;al=m.a;

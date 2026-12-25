@@ -97,7 +97,7 @@ void main(){o=vec4(0.,0.,1.,0.);float top=0.;for(int k=0;k<3;k++){float cells=k=
 /* ---------- the glass ---------- */
 export const glassVert = /* glsl */`uniform mat4 uVPc;out vec3 vP;void main(){vP=position;gl_Position=uVPc*vec4(position,1.);}`;
 export const glassFrag = J('in vec3 vP;out vec4 o;', CONST, BOTTLE, ENV, LIGHTS, WATER, ROOM, TRACE, /* glsl */`
-uniform sampler2D tInt,tVol,tDust,tBead;uniform mat4 uVPg;uniform vec2 uRes;uniform float uWet,uFrost;uniform vec3 uGlassAbs;
+uniform sampler2D tInt,tIntS,tVol,tDust,tBead;uniform mat4 uVPg;uniform vec2 uRes;uniform float uWet,uFrost;uniform vec3 uGlassAbs;
 vec2 proj(vec3 p){vec4 q=uVPg*vec4(p,1.);return q.xy/q.w*.5+.5;}
 
 vec3 envRefl(vec3 p,vec3 d,float lod){if(d.y<-.002){float t=(DESKY-p.y)/d.y;vec3 X=p+d*t;if(X.x>uDeskRect.x&&X.x<uDeskRect.z&&X.z>uDeskRect.y&&X.z<uDeskRect.w){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;vec2 e=smoothstep(vec2(0.),vec2(.06),uv)*smoothstep(vec2(0.),vec2(.06),1.-uv);
@@ -109,16 +109,16 @@ vec4 interior(vec3 Q,vec3 d,float bd,out vec3 X){vec2 uv=(gl_FragCoord.xy/uRes-.
  {float tc=max(dot(vec3(0.,8.,0.)-Q,d),0.),tp=-Q.z/(abs(d.z)<1e-3?1e-3:d.z);float dist=mix(tc,tp>0.?tp:far,smoothstep(.12,.45,abs(d.z)));X=Q+d*min(dist,far);u1=proj(X);}float jx=dFdx(u1.x)*uRes.x;
  // where the ray dips under the sea right behind the glass the raster is a hair off: solve that hit exactly
  if(d.y<0.&&Q.y<9.){float a=0.,b=-1.;float w0=etaAt(Q.xz);for(int i=1;i<=12;i++){float t=.02+.16*float(i*i);vec3 q=Q+d*t;float wall=max(-sdInner(q),0.);if(q.y<etaAt(q.xz)+MEN*exp(-wall/MENW)){b=t;break;}a=t;}
-  if(b>0.){for(int i=0;i<7;i++){float m=.5*(a+b);vec3 q=Q+d*m;float wall=max(-sdInner(q),0.);if(q.y<etaAt(q.xz)+MEN*exp(-wall/MENW))b=m;else a=m;}X=Q+d*b;u1=proj(X);float sg=uCam.y>X.y?1.:-1.;for(int i=0;i<4;i++){if(textureLod(tInt,u1,0.).a>.98)break;u1.y+=sg/uRes.y;}}}
+  if(b>0.){for(int i=0;i<7;i++){float m=.5*(a+b);vec3 q=Q+d*m;float wall=max(-sdInner(q),0.);if(q.y<etaAt(q.xz)+MEN*exp(-wall/MENW))b=m;else a=m;}X=Q+d*b;u1=proj(X);float sg=uCam.y>X.y?1.:-1.;for(int i=0;i<5;i++){if(textureLod(tInt,u1,0.).a>.995)break;u1.y+=sg/uRes.y;}u1.y+=2.*sg/uRes.y;}}
  u1=mir(u1);c=textureLod(tInt,u1,0.);
- if(bd>.5){vec2 e=.006*vec2(1.,uRes.x/uRes.y);c=.2*(c+textureLod(tInt,mir(u1+e),0.)+textureLod(tInt,mir(u1-e),0.)+textureLod(tInt,mir(u1+vec2(e.x,-e.y)),0.)+textureLod(tInt,mir(u1+vec2(-e.x,e.y)),0.));} // a bead squeezes the whole view into a few pixels
+ if(bd>.5){vec2 g=vec2(length(dFdx(u1)*uRes),length(dFdy(u1)*uRes))*.25;c=textureLod(tIntS,u1,clamp(log2(max(max(g.x,g.y),1e-3)),1.,5.));} // a bead squeezes the whole view into a few pixels
  // where the heel folds the view over, drops at every depth would fold at a different place: only their mean is left
  {float k=smoothstep(.75,.35,jx)*smoothstep(.95,.6,c.a);if(k>.01){float r=hash12(gl_FragCoord.xy);vec4 m=vec4(0.);for(int i=0;i<10;i++){float s=(float(i)+r)/10.-.5;m+=textureLod(tInt,mir(u1+s*vec2(.05,.012)),0.);}c=mix(c,m*.1,k);}}
  return c;}
 float volT(vec3 X){return textureLod(tVol,mir(proj(X)),0.).a;}
 vec3 glassSpec(vec3 N,vec3 V,float a){vec3 r=vec3(0.);vec3 H=normalize(uDirA-V);r+=uColA*min(D_GGX(saturate(dot(N,H)),a)*V_Smith(max(dot(N,-V),.05),max(dot(N,uDirA),.01),a)*saturate(dot(N,uDirA))*fresnel(saturate(dot(H,-V)),1.,IOR_G),400.);
  H=normalize(uDirB-V);r+=uColB*min(D_GGX(saturate(dot(N,H)),a*1.6)*V_Smith(max(dot(N,-V),.05),max(dot(N,uDirB),.01),a)*saturate(dot(N,uDirB))*fresnel(saturate(dot(H,-V)),1.,IOR_G),200.);return r;}
-void main(){
+void main(){float pwid=length(fwidth(vP))*.7/19.2;
  vec3 V=normalize(vP-uCam);vec3 N0=nOuter(vP);if(dot(N0,V)>0.)discard;float rnd=ign(gl_FragCoord.xy);
  {float zr=textureLod(tRoomDepth,gl_FragCoord.xy/uRes,0.).r;if(zr<gl_FragCoord.z-1e-6)discard;}
  vec3 N=normalize(N0+wob(vP,.0055,1.)+wob(vP+31.,.0022,3.1));if(dot(N,V)>-.004)N=normalize(N-V*(dot(N,V)+.01));
@@ -155,7 +155,9 @@ void main(){
    // runs: now and then a drop grows too heavy, lets go in fits and starts and sweeps the glass clear behind it
    float clear=0.;vec2 rg=vec2(0.);float ra=0.;if(wb<.5){float sd=an>0.?1.:-1.,sl=abs(an)*RI,cx=Q.x/.95+sd*50.,ci=floor(cx);vec2 h=hash22(vec2(ci,3.7));if(h.x<uWet*.42){float rate=.025+.07*h.y,ph=uTime*rate+h.x*31.;vec2 h2=hash22(vec2(ci,floor(ph)));float a=fract(ph);a+=.93*sin(a*37.7)/37.7;float s0=mix(4.+16.*h2.x,64.,a),xc=.95*(ci-sd*50.+.5)+.13*sin(sl*.55+h2.y*20.)+.06*sin(sl*1.7+h2.x*9.);float r0=.20+.13*h2.y,dx=Q.x-xc,ds=sl-s0;
      vec2 q=vec2(dx,ds>0.?ds:ds*.55)/r0;float l=length(q);if(l<1.){rg=vec2(q.x,q.y*sd)*.42/sqrt(max(1.-l*l,.16));ra=smoothstep(1.,.85,l);}else if(ds<0.&&ds>-11.){float wd=mix(.17,.05,-ds/11.);clear=smoothstep(wd+.12,wd,abs(dx));float e=dx/wd;if(abs(e)<1.){rg=vec2(e*.16,0.);ra=(1.+ds/11.)*smoothstep(1.,.8,abs(e));}}}}
-   vec4 bt=textureLod(tBead,p,0.);float keep=step(bt.b*1.004,uWet*(.55+.3*saturate(1.-dy/14.)))*step(clear,.5);vec2 gr=vec2(0.);if(ra>.01)gr=rg*ra;else if(bt.a>.01&&keep>0.)gr=bt.rg*bt.a;if(dot(gr,gr)>1e-6){nd=normalize(Ni+(tx*gr.x+ty*gr.y)*.85*smoothstep(0.,.5,dy));bead=1.;}}
+   // drops smaller than a pixel: the mean slope of four points in it, and quieter the farther off
+   vec2 gr=vec2(0.);if(ra>.01)gr=rg*ra;else if(clear<.5){float lim=uWet*(.55+.3*saturate(1.-dy/14.));for(int i=0;i<4;i++){vec2 s=mat2(.984,.492,-.492,.984)*vec2(i<2?-.25:.25,(i&1)==0?-.25:.25);vec4 bt=textureLod(tBead,p+s*pwid,0.);gr+=bt.rg*bt.a*step(bt.b*1.004,lim);}gr*=.25*(1.-.65*smoothstep(.004,.016,pwid));}
+   if(dot(gr,gr)>1e-6){nd=normalize(Ni+(tx*gr.x+ty*gr.y)*.85*smoothstep(0.,.5,dy));bead=1.;}}
   float ci=max(dot(-nd,g),0.),bl=bead*2.5;float Fi=fresnel(ci,IOR_G,1.);vec3 r2=reflect(g,nd);
   // first inner reflection, returned through the outer skin
   {vec3 e=reflect(V,normalize(mix(N,nd,1.)));L+=T*Fi*(1.-F)*envRefl(Q,e,max(.6+bl,lr))*.96+T*Fi*glassSpec(nd,V,sqrt(.0004+kN*kN))*2.;}
@@ -166,7 +168,9 @@ void main(){
     float t=exitInner(Q,d);vec3 W=Q+d*t;vec3 Nw=normalize(nInner(W)+wob(W+57.,.008,1.3));vec3 far=vec3(0.);float vt=volT(X);
     float k=max(dot(Nw,d),0.);float Fw=fresnel(k,1.,IOR_G);vec3 g2=refract(d,-Nw,1./IOR_G);float t2=exitOuter(W+Nw*.01,g2);vec3 W2=W+g2*t2;vec3 M=nOuter(W2);float k2=max(dot(M,g2),0.);float F2=fresnel(k2,IOR_G,1.);
     vec3 gl=exp(-uGlassAbs*t2);
-    if(F2<.999)far+=(1.-Fw)*(1.-F2)*gl*roomColor(W2,refract(g2,-M,IOR_G),max(bl,lr-1.),3.6);
+    if(F2<.999){vec3 rd=refract(g2,-M,IOR_G);float lq=max(bl,lr-1.);vec3 c0=roomColor(W2,rd,lq,3.6); // near its edge the desk gives way to the room behind it softly
+     if(rd.y<-1e-4){vec3 Xd=W2+rd*((DESKY-W2.y)/rd.y);float fe=min(min(Xd.x-uDeskRect.x,uDeskRect.z-Xd.x),min(Xd.z-uDeskRect.y,uDeskRect.w-Xd.z)),kd=smoothstep(0.,120.,fe);if(kd>0.&&kd<1.)c0=mix(roomColor(W2,rd,lq,103.6),c0,kd);}
+     far+=(1.-Fw)*(1.-F2)*gl*c0;}
     else far+=(1.-Fw)*gl*gl*envRefl(W2,reflect(d,-M),2.);
     // reflections off both skins of the far wall (concave: inverted window)
     // going down they meet the sea, not the desk
@@ -207,7 +211,8 @@ void main(){vec3 tgt=uCx+uAx*position.x+uAy*position.y;vec3 o,d;if(uPoint>.5){o=
 export const photonFrag = J('in vec2 v0;in vec2 v1;in float vW,vT;in vec3 vS;in float vId;out vec4 o;uniform vec3 uMask,uSig;uniform highp sampler2DShadow tSh;', /* glsl */`
 void main(){if(fwidth(vId)>1e-3)discard;vec2 a=dFdx(v0),b=dFdy(v0),c=dFdx(v1),d=dFdy(v1);float r=abs(a.x*b.y-a.y*b.x)/max(1e-7,abs(c.x*d.y-c.y*d.x));
  float s=0.;for(int i=0;i<9;i++){vec2 e=vec2(i%3-1,i/3-1)*.0012;s+=texture(tSh,vec3(vS.xy+e,vS.z-.002));}s/=9.;if(any(lessThan(vS.xy,vec2(0.)))||any(greaterThan(vS.xy,vec2(1.))))s=1.;
- o=vec4(uMask*min(r,8.)*vW*s*exp(-(uSig-uSig.g)*vT*.8),1.);}`);
+ // a thin triangle can be shaded at a point outside itself, so what it carries must be held to what is possible
+ o=vec4(uMask*min(r,8.)*clamp(vW,0.,1.)*s*exp(-(uSig-uSig.g)*clamp(vT,0.,70.)*.8),1.);}`);
 
 /* ---------- PBR for ship, sails, ropes, room ---------- */
 export const PBR = /* glsl */`

@@ -27,7 +27,7 @@ export const WEATHER = {
             light: { sun: [0, 0, 0], window: [0.11, 0.155, 0.24], lamp: [0.26, 0.21, 0.15] }, exposure: 1.4,
             sails: S(0, 0.6, 0, 0, 0.25, 0, 0), lanterns: 1 },
   snow:   { label: 'First snow', beaufort: 3, windSpeed: 3.8, windDir: 22, gust: 0.2, Hs: 0.45, lambdaP: 24, spread: 4,
-            rain: 0, snow: 1, fog: 0.18, cloud: 0.6, cloudDark: 0.2, lightning: 0, spray: 0, turbidity: 0.3,
+            rain: 0, snow: 1, fog: 0.18, cloud: 0.9, cloudDark: 0.35, lightning: 0, spray: 0, turbidity: 0.3,
             light: { sun: [0, 0, 0], window: [0.30, 0.42, 0.62], lamp: [0.95, 0.85, 0.7] }, exposure: 1.3,
             sails: S(1, 1, 1, 0, 1, 0, 1), lanterns: 1 },
 };

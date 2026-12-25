@@ -104,7 +104,12 @@ const vec2 POIS[12]=vec2[12](vec2(-.326,-.406),vec2(-.840,-.074),vec2(-.696,.457
 float shadowTap(highp sampler2DShadow m,mat4 M,vec3 p,float soft,float bias,float rnd){
  vec3 s=(M*vec4(p,1.)).xyz*.5+.5;if(any(lessThan(s,vec3(0.)))||any(greaterThan(s,vec3(1.))))return 1.;
  s.z-=bias;float a=rnd*6.2832;mat2 r=mat2(cos(a),sin(a),-sin(a),cos(a));float v=0.;
- for(int i=0;i<12;i++)v+=texture(m,vec3(s.xy+r*POIS[i]*soft,s.z));return v/12.;}
+ for(int i=0;i<12;i++)v+=texture(m,vec3(s.xy+r*POIS[i]*soft,s.z));v/=12.;
+#ifdef QUADSH
+ // neighbours in a 2x2 block drew different samples of the same edge: share them, or the grain stands still on the screen while she moves
+ v-=dFdx(v)*(mod(floor(gl_FragCoord.x),2.)-.5);v-=dFdy(v)*(mod(floor(gl_FragCoord.y),2.)-.5);v=clamp(v,0.,1.);
+#endif
+ return v;}
 float shadowA(vec3 p,float rnd){return shadowTap(tShA,uMatA,p,uSoftA,.0008,rnd);}
 float shadowB(vec3 p,float rnd){return shadowTap(tShB,uMatB,p,uSoftB,.0008,rnd);}
 float shadowHard(highp sampler2DShadow m,mat4 M,vec3 p){vec3 s=(M*vec4(p,1.)).xyz*.5+.5;if(any(lessThan(s,vec3(0.)))||any(greaterThan(s,vec3(1.))))return 1.;return texture(m,vec3(s.xy,s.z-.0015));}
@@ -123,9 +128,10 @@ float etaAt(vec2 xz){return textureLod(tH,wuv(xz),0.).x;}
 vec4 hAt(vec2 xz){return textureLod(tH,wuv(xz),0.);}
 float sdHull(vec3 p){vec3 q=(uShipInv*vec4(p,1.)).xyz;vec3 u=(q-vec3(-36.,-8.,-8.))/vec3(72.,16.,16.);vec3 c=clamp(u,vec3(.004,.012,.012),vec3(.996,.988,.988));
  float d=textureLod(tHull,c,0.).r;return d+length((u-c)*vec3(72.,16.,16.));}
-float hullTrace(vec3 p,vec3 d,float tmax){vec3 o=(uShipInv*vec4(p,1.)).xyz,v=(uShipInv*vec4(d,0.)).xyz;
+vec2 gNear; // closest the ray came to her, and where
+float hullTrace(vec3 p,vec3 d,float tmax){gNear=vec2(1e3,0.);vec3 o=(uShipInv*vec4(p,1.)).xyz,v=(uShipInv*vec4(d,0.)).xyz;
  vec3 inv=1./(v+1e-7);vec3 a=(vec3(-33.,-7.,-6.2)-o)*inv,b=(vec3(34.,6.5,6.2)-o)*inv;vec3 mn=min(a,b),mx=max(a,b);float t0=max(max(mn.x,mn.y),max(mn.z,0.)),t1=min(min(mx.x,mx.y),min(mx.z,tmax));
- if(t0>=t1)return -1.;float t=t0;for(int i=0;i<HT;i++){float s=sdHull(p+d*t);if(s<.04)return t;t+=max(s*.97,.07);if(t>t1)break;}return -1.;}
+ if(t0>=t1)return -1.;float t=t0;for(int i=0;i<HT;i++){float s=sdHull(p+d*t);if(s<.04)return t;if(s<gNear.x)gNear=vec2(s,t);t+=max(s*.97,.07);if(t>t1)break;}return -1.;}
 vec3 hullNormal(vec3 p){vec2 e=vec2(.28,0.);return normalize(vec3(sdHull(p+e.xyy)-sdHull(p-e.xyy),sdHull(p+e.yxy)-sdHull(p-e.yxy),sdHull(p+e.yyx)-sdHull(p-e.yyx)));}
 // ray from inside water towards the surface from below. returns t or -1
 float surfFromBelow(vec3 p,vec3 d,float tmax){if(d.y<=.0005&&p.y<-6.)return -1.;float h0=textureLod(tH,wuv(p.xz),2.).x-p.y;float t=0.,tp=0.,hp=h0;
@@ -140,10 +146,11 @@ float surfFromBelow(vec3 p,vec3 d,float tmax){if(d.y<=.0005&&p.y<-6.)return -1.;
 export const ROOM = /* glsl */`
 uniform sampler2D tRoom; uniform sampler2D tRoomDepth; uniform sampler2D tDesk; uniform vec4 uDeskMap; // x0,z0,w,h
 uniform mat4 uVP; uniform vec3 uCam; uniform vec4 uDeskRect; uniform float uRoomLodBias;
-vec3 roomColor(vec3 p,vec3 d,float lod,float pm){ // pm: least blur of the panorama (mip of a 4096 map)
+vec3 roomColor(vec3 p,vec3 d,float lod,float pm){ // pm: least blur of the panorama (mip of a 4096 map); below 0: hide what stands before the desk; 100 more: leave the desk out
+ bool nob=pm>50.;if(nob)pm-=100.;
  float pl=max(lod*.7,pm+log2(float(textureSize(tPano,0).x))-12.);
  vec3 X;bool desk=false;
- if(d.y<-1e-4){float t=(DESKY-p.y)/d.y;X=p+d*t;desk=X.x>uDeskRect.x&&X.x<uDeskRect.z&&X.z>uDeskRect.y&&X.z<uDeskRect.w;}
+ if(d.y<-1e-4){float t=(DESKY-p.y)/d.y;X=p+d*t;desk=!nob&&X.x>uDeskRect.x&&X.x<uDeskRect.z&&X.z>uDeskRect.y&&X.z<uDeskRect.w;}
  vec3 deskC=vec3(0.);
  if(desk){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;deskC=textureLod(tDesk,uv,lod).rgb;vec2 e2=smoothstep(vec2(0.),vec2(.05),uv)*smoothstep(vec2(0.),vec2(.05),1.-uv);float k2=e2.x*e2.y;if(k2<.999)deskC=mix(panoLod(tPano,normalize(X),pl),deskC,k2);}
  else X=boxProject(p,d);
@@ -154,7 +161,7 @@ vec3 roomColor(vec3 p,vec3 d,float lod,float pm){ // pm: least blur of the panor
  w*=smoothstep(.72,.93,dot(normalize(X-uCam),d));
  if(w<=0.)return back;
  vec2 uv=s*.5+.5;
- if(desk){float zr=textureLod(tRoomDepth,uv,0.).r;float zs=c.z/c.w*.5+.5; w*=1.-smoothstep(.0,.004,zs-zr-.0005);}
+ if(desk&&pm<0.){float zr=textureLod(tRoomDepth,uv,0.).r;float zs=c.z/c.w*.5+.5; w*=1.-smoothstep(.0,.004,zs-zr-.0005);}
  return mix(back,textureLod(tRoom,uv,lod).rgb,w);
 }
 `;
@@ -184,7 +191,8 @@ vec3 ambIn(vec3 p,float dep){float r=length(vec2(p.y-AY,p.z));float wall=max(0.,
  return uAmbTop*exp(-k*dep*1.3)+uAmbSide*exp(-k*wall*1.6);}
 vec3 bubblesAt(vec3 p,float dep){return dep>6.?vec3(0.):vec3(.8,.95,1.)*textureLod(tFoam,wuv(p.xz),0.).z*exp(-dep*.9);}
 // radiance arriving at p from direction d (p inside water)
-vec3 traceWater(vec3 p,vec3 d,float rnd){
+vec4 gHull; // her colour where the ray only just missed her: what is seen through water has no razor edge
+vec3 traceWater0(vec3 p,vec3 d,float rnd){gHull=vec4(0.);
  p.y=min(p.y,etaAt(p.xz)-.03);
 #ifdef BODY
  float s=sdInner(p)+.6; // the outermost row of pixels would look straight out through the wall it touches
@@ -202,10 +210,13 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
   for(int i=0;i<NS;i++){float u=(float(i)+1.)/float(NS);float tt=te*u*u;float dt=tt-prev;float tm=prev+dt*(.47+.06*rnd);prev=tt;vec3 q=p+d*tm;float dep=max(0.,etaAt(q.xz)-q.y);
    vec3 bub=bubblesAt(q,dep)*uBub;vec3 ss=uSigS+bub;vec3 a=exp(-(st)*tm);
    vec3 li=lightIn(q,dep,dt);acc+=a*(ss*(li*pa*1.6+ambIn(q,dep)))*dt*exp(-bub*dt*.5);}
+  if(b==0&&th<0.&&gNear.x<.6){vec3 h=p+d*gNear.y,N=hullNormal(h),a=copper(h,N),l=refract(-uDirA,vec3(0,1,0),1./IOR_W),e0=exp(-st*gNear.y);float dep=max(0.,etaAt(h.xz)-h.y);
+   gHull=vec4(acc*(1.-e0)/max(1.-exp(-st*t),vec3(.02))+e0*a*(lightIn(h+N*.3,dep,.2)*smoothstep(-.05,-.25,sdHull(h-N*(gNear.x+.45)))*max(0.,dot(N,-l))/PI+ambIn(h+N*.5,dep)*(.65+.35*N.y)),1.-smoothstep(0.,.6,gNear.x));}
   L+=T*acc;T*=exp(-st*t);
   p=p+d*t;
   if(th>0.){vec3 N=hullNormal(p);{float g=dot(N,d);if(g>0.)N=normalize(N-d*(g+.02));}vec3 a=copper(p,N);vec3 l=refract(-uDirA,vec3(0,1,0),1./IOR_W);
-   float dep=max(0.,etaAt(p.xz)-p.y);vec3 li=lightIn(p+N*.3,dep,.2)*max(0.,dot(N,-l))/PI+ambIn(p+N*.5,dep)*(.65+.35*N.y);L+=T*a*li;return L;}
+   float dep=max(0.,etaAt(p.xz)-p.y);vec3 li=ambIn(p+N*.5,dep)*(.65+.35*N.y);float nl=dot(N,-l);if(nl>0.)li+=lightIn(p+N*.3,dep,.2)*smoothstep(-.05,-.25,sdHull(p-N*.45))*nl/PI; // the edge of the rudder is thinner than the field can hold
+   L+=T*a*li;return L;}
   if(ts>0.){vec4 h=textureLod(tH,wuv(p.xz),3.);vec3 N=normalize(vec3(-h.y,1.,-h.z));float c=max(dot(N,d),0.);float F=fresnel(c,IOR_W,1.);
    if(F<.999){vec3 o=refract(d,-N,IOR_W);vec3 e=panoLod(tPano,normalize(boxProject(p,o)),2.5);L+=T*(1.-F)*mix(e,uAmbTop*.8,textureLod(tFoam,wuv(p.xz),0.).x);}
    T*=F;if(max(T.r,max(T.g,T.b))<.02)return L;d=reflect(d,-N);p.y-=.03;continue;}
@@ -228,6 +239,7 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
  // whatever is left ends in the water body itself
  L+=T*(uSigS/(uSigA+uSigS))*ambIn(p-nInner(p)*4.,max(0.,-p.y));
  return L;}
+vec3 traceWater(vec3 p,vec3 d,float rnd){vec3 L=traceWater0(p,d,rnd);return mix(L,gHull.rgb,gHull.a);}
 `;
 
 // voxel grid of the bottle's air, z-slices tiled in a 2D atlas: scattered radiance + extinction
