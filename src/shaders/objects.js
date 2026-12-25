@@ -5,14 +5,14 @@ const J = (...a) => a.join('\n');
 export const LIT = /* glsl */`
 uniform sampler2D tCausL;uniform float uCloud,uWetness,uSnowCover,uTimeL,uMirror,uClip;uniform vec3 uCloudCol;uniform vec4 uLant[6];uniform vec3 uLantT[6];uniform vec3 uLantCol;uniform mat4 uShipMatL;
 vec3 ambient(vec3 P,vec3 N){vec3 e=irradiance(N);float up=N.y*.5+.5;return mix(e,uCloudCol*PI*up+e*.45,uCloud*.75);}
-vec3 lanterns(vec3 P,vec3 N,float wrap){vec3 r=vec3(0.);for(int i=0;i<6;i++){vec3 q=(uShipMatL*vec4(uLant[i].xyz,1.)).xyz-P;float d2=dot(q,q);float w=max(0.,(dot(N,q)/sqrt(d2+1e-4)+wrap)/(1.+wrap));r+=uLantT[i]*(uLant[i].w*w/(d2+.12)*step(d2,900.));}return r*uLantCol;}
+vec3 lanterns(vec3 P,vec3 N,float wrap){vec3 r=vec3(0.);for(int i=0;i<6;i++){vec3 q=(uShipMatL*vec4(uLant[i].xyz,1.)).xyz-P;float d2=dot(q,q);if(d2>900.)continue;float scr=i==1||i==2?smoothstep(-.1,.25,dot(q,mat3(uShipMatL)*vec3(0.,0.,-sign(uLant[i].z)))/sqrt(d2+1e-4)):1.;float w=scr*max(0.,(dot(N,q)/sqrt(d2+1e-4)+wrap)/(1.+wrap));r+=uLantT[i]*(uLant[i].w*w/(d2+.12)*step(d2,900.));}return r*uLantCol;}
 // sunlight thrown back up by the moving water
 vec3 waterBounce(vec3 P,vec3 N,float sh){float h=max(P.y,0.);vec2 d=normalize(vec2(uDirA.x,uDirA.z)+1e-4);vec2 q=P.xz-N.xz*(1.+h*.9)*1.4;vec2 uv=(q-WDOM.xy)/WDOM.zw;float c=textureLod(tCausL,uv,1.2+h*.12).r;float f=saturate(.35-N.y*.65)*exp(-h*.11);return uColA*(.035+.13*pow(max(c-.75,0.),1.3))*f*.55+irradiance(vec3(0,1,0))*.05*saturate(-N.y*.5+.5)*exp(-h*.06);}
 vec3 shade(vec3 P,vec3 N,vec3 Ng,vec3 V,vec3 alb,float rough,float metal,float ao,float rnd){
  // weather on the ship
  float up=saturate(Ng.y);
  if(uWetness>0.){float w=uWetness*(.45+.55*up);alb*=mix(1.,.62,w*(1.-metal));rough=mix(rough,.16+.25*rough,w*.85);}
- if(uSnowCover>0.){float n=vnoise(P*vec3(1.6,1.6,1.6))*.6+.4*vnoise(P*5.3);float s=smoothstep(.72-uSnowCover*.62,.95-uSnowCover*.55,Ng.y*(.55+.45*ao)+n*.35-.12);alb=mix(alb,vec3(.88,.9,.93),s);rough=mix(rough,.75,s);metal*=1.-s;N=normalize(mix(N,Ng,s*.7));}
+ if(uSnowCover>0.){float n=vnoise(P*vec3(1.6,1.6,1.6))*.6+.4*vnoise(P*5.3);float s=smoothstep(.72-uSnowCover*.62,.95-uSnowCover*.55,Ng.y*(.75+.25*ao)+n*.35-.12+.12*(1.-ao)*saturate(Ng.y));alb=mix(alb,vec3(.88,.9,.93),s);rough=mix(rough,.75,s);metal*=1.-s;if(s>.01){vec3 px=dFdx(P),py=dFdy(P),r1=cross(py,Ng),r2=cross(Ng,px);float dt=dot(px,r1);vec3 gd=(r1*dFdx(n)+r2*dFdy(n))*sign(dt)/max(abs(dt),1e-6);vec3 Ns=normalize(Ng-gd*min(.22,.5/max(length(gd),1e-3)));N=normalize(mix(N,Ns,s*.8));}}
  vec3 F0=mix(vec3(.04),alb,metal);vec3 dif=alb*(1.-metal);float a=max(rough*rough,.012);float nv=max(dot(N,-V),1e-3);
  float sa=shadowA(P+Ng*.05,rnd),sb=shadowB(P+Ng*.05,rnd);float na=saturate(dot(N,uDirA)),nb=saturate(dot(N,uDirB));
  vec3 E=uColA*na*sa+uColB*nb*sb;
@@ -88,7 +88,7 @@ void main(){vec3 p=position,n=aNext;if(aDyn>-.5){int i=int(aDyn+.5);vec3 d=uCorn
 export const ropeFrag = J('in vec3 vP;in vec3 vN;in vec3 vT;in vec3 vB;in float vU;in float vS;in float vA;in vec3 vCol;in float vR;out vec4 o;uniform vec3 uCamL;', HEAD, /* glsl */`
 void main(){ if(uClip>.5&&vP.y<0.)discard;
  vec3 V=normalize(vP-uCamL);float z=sqrt(max(0.,1.-vU*vU));vec3 N=normalize(vN*z+vB*vU);
- float tw=sin((vS/(vR*5.)+vU*.9)*6.2832);float fade=smoothstep(.35,.95,vA);N=normalize(N+vT*tw*.42*fade);
+ float tw=sin((vS/(vR*5.)+vU*.9)*6.2832);float fade=smoothstep(.35,.95,vA)*smoothstep(4.,9.,vR*5./max(fwidth(vS),1e-6));N=normalize(N+vT*tw*.42*fade);
  vec3 alb=vCol*(1.-.28*fade*(.5-.5*tw));float rnd=ign(gl_FragCoord.xy);
  // thin strands: average lighting over the cylinder
  vec3 E=uColA*(saturate(dot(N,uDirA))*.8+.12)*shadowA(vP,rnd)+uColB*(saturate(dot(N,uDirB))*.8+.12)*shadowB(vP,rnd)+ambient(vP,N)*.85;
@@ -119,8 +119,9 @@ void main(){
  vec3 V=normalize(vP-uCamL);vec3 N=normalize(vN);if(dot(N,V)>0.)N=-N;float rnd=ign(gl_FragCoord.xy);
  vec2 m=vUv*vSize;vec3 alb=vec3(.80,.745,.64);float tr=.34;vec2 sl=vec2(0.);
  if(vInfo.z<2.5){
-  float cl=vUv.x*vInfo.x;float cf=fract(cl),ci=floor(cl);float w=vSize.x/max(vInfo.x,1.);float d=min(cf,1.-cf)*w;float fw=max(fwidth(cl)*w,.004);
-  float seam=1.-smoothstep(.035,.035+fw,d);tr*=1.-.42*seam;alb*=1.-.10*seam;alb*=.94+.10*hash12(vec2(ci,vInfo.w*7.));sl.x+=(1.-smoothstep(.0,.09,d))*sign(cf-.5)*.12;
+  // fore-and-aft sails are cut from cloths that run parallel to the leech
+  float w=vInfo.z>.5?.61:vSize.x/max(vInfo.x,1.);float cl=vInfo.z>.5?(1.-vUv.x)*vSize.x/.61:vUv.x*vInfo.x;float cf=fract(cl),ci=floor(cl);float d=min(cf,1.-cf)*w;float fw=max(fwidth(cl)*w,.004);
+  float seam=(1.-smoothstep(.035,.035+fw,d))*smoothstep(.5,.25,fwidth(cl));tr*=1.-.42*seam;alb*=1.-.10*seam;alb*=.94+.10*hash12(vec2(ci,vInfo.w*7.));sl.x+=(1.-smoothstep(.0,.09,d))*sign(cf-.5)*.12;
   float ed=min(min(vUv.x,1.-vUv.x)*vSize.x,min(vUv.y,1.-vUv.y)*vSize.y);float fe=fwidth(ed)+.002;
   float hem=1.-smoothstep(.22,.22+fe,ed);tr*=1.-.55*hem;alb*=1.-.07*hem;float bolt=1.-smoothstep(.05,.05+fe,ed);alb=mix(alb,vec3(.34,.26,.17),bolt*.8);tr*=1.-bolt;
   for(float b=1.;b<=vInfo.y;b+=1.){float yb=abs((1.-vUv.y)*0.+vUv.y-b*.115)*vSize.y;float fb=fwidth(vUv.y)*vSize.y+.002;float band=1.-smoothstep(.16,.16+fb,yb);tr*=1.-.45*band;alb*=1.-.06*band;
@@ -138,7 +139,7 @@ void main(){
  vec3 af=ambient(vP,N),ab=ambient(vP,-N);E+=af*alb*(1.-tr)*.9+ab*tint*tr*.9;E+=waterBounce(vP,vec3(N.x,-.35,N.z),1.)*alb;
  vec3 f=uFlashPos-vP;float fd=dot(f,f);E+=uFlashCol*alb*(.35+.65*abs(dot(N,f))/sqrt(fd))/(fd+200.);E+=lanterns(vP,N,.5)*alb;
  vec3 L=E/PI;L+=directSpec(N,V,uDirA,vec3(.03),.45)*uColA*sa*(.3+wet);
- if(uSnowCover>0.)L=mix(L,vec3(.8)*(uColA*sa*.3+ambient(vP,vec3(0,1,0)))/PI,uSnowCover*smoothstep(.5,.9,N.y)*.8);
+ if(uSnowCover>0.)L=mix(L,vec3(.8)*(uColA*sa*.3+ambient(vP,vec3(0,1,0)))/PI,uSnowCover*max(smoothstep(.5,.9,N.y)*.8,vInfo.z<.5?smoothstep(.45,.0,vUv.y*vSize.y+.25*vnoise(vP*2.3))*.9:0.));
  o=vec4(L,1.);}`);
 
 /* ---------- the room ---------- */
@@ -164,7 +165,9 @@ uniform sampler2D tOrm;
 #ifdef EMAP
 uniform sampler2D tEmi;
 #endif
-vec3 ph(sampler2D t,vec4 m,vec3 P,vec3 L){vec2 x=P.xz-L.xz/L.y*(P.y-DESKY);vec2 u=(x-m.xy)/m.zw;vec2 e=smoothstep(vec2(0.),vec2(.05),u)*smoothstep(vec2(0.),vec2(.05),1.-u);vec2 k=normalize(L.xz)*.13/m.zw;vec3 c=vec3(textureLod(t,u-k,0.).r,textureLod(t,u,0.).g,textureLod(t,u+k,0.).b);return mix(vec3(1.),c,e.x*e.y*step(P.y,-14.));}
+vec3 ph(sampler2D t,vec4 m,vec3 P,vec3 L){vec2 x=P.xz-L.xz/L.y*(P.y-DESKY);vec2 u=(x-m.xy)/m.zw;vec2 e=smoothstep(vec2(0.),vec2(.05),u)*smoothstep(vec2(0.),vec2(.05),1.-u);vec2 k=uOrthoView>.5?vec2(0.):normalize(L.xz)*.13/m.zw;vec3 c=vec3(textureLod(t,u-k,0.).r,textureLod(t,u,0.).g,textureLod(t,u+k,0.).b);return mix(vec3(1.),c,e.x*e.y*step(P.y,-14.));}
+// the window is as wide as it is far away: what it throws through the bottle has no sharp edge
+float phWide(sampler2D t,vec4 m,vec3 P,vec3 L){vec2 x=P.xz-L.xz/L.y*(P.y-DESKY);vec2 u=(x-m.xy)/m.zw;vec2 e=smoothstep(vec2(0.),vec2(.12),u)*smoothstep(vec2(0.),vec2(.12),1.-u);return mix(1.,textureLod(t,u,5.).g,e.x*e.y*step(P.y,-14.));}
 void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=normalize(vN);if(!gl_FrontFacing)N=-N;vec3 Ng=N;
  vec3 alb=uBase*vC;float ro=uRM.x,me=uRM.y;float al=1.;
 #ifdef MAP
@@ -182,7 +185,7 @@ void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=norm
  if(dot(N,V)>0.)N=normalize(N-V*(dot(N,V)+.01));
  vec3 lw=texture(tLmW,vUv1).rgb,ls=texture(tLmS,vUv1).rgb,ll=texture(tLmL,vUv1).rgb;lw*=lw*uLmM.x;ls*=ls*uLmM.y;ll*=ll*uLmM.z;vec3 li=texture(tLmI,vUv1).rgb;li=min(li*li*uLmM.w,ls);vec3 ld=ls-li;
  vec3 pa=ph(tPhA,uMapA,vP,uDirA),pb=ph(tPhB,uMapB,vP,uDirB);
- vec3 E=lw*uWinC*mix(vec3(1.),pa,uPhMix)+(ld*pa+li)*uSunC+ll*uLampC*mix(vec3(1.),pb,.85);
+ vec3 E=lw*uWinC*mix(1.,phWide(tPhA,uMapA,vP,uDirA),uPhMix)+(ld*pa+li)*uSunC+ll*uLampC*mix(vec3(1.),pb,.85);
  // normal-map relief from the dominant lights
  float ra=clamp(saturate(dot(N,uDirA)+.15)/max(saturate(dot(Ng,uDirA)+.15),.08),.3,1.8);E*=mix(1.,ra,.75);
  vec3 f=uFlashPos-vP;float fd=dot(f,f);E+=uFlashTint*saturate(dot(N,f)/sqrt(fd))/(fd+400.)/PI;
@@ -200,9 +203,12 @@ void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=norm
 #endif
  ;
  #ifdef GLASS
- {float fr=clamp(ab.x*.04+ab.y,0.,1.);vec3 es=panoLod(tPano,normalize(boxProject(vP,R)),0.);L=es*fr+alb*(1.-me)*E*.02+directSpec(N,V,uDirB,vec3(.04),.02)*uLampC*4.;al=clamp(uGlassA*.35+fr,0.,1.);}
+ {float fr=clamp(ab.x*.04+ab.y,0.,1.);vec3 es=panoLod(tPano,normalize(boxProject(vP,R)),0.);L=es*fr+alb*(1.-me)*E*.02;al=clamp(uGlassA*.35+fr+.12*pow(1.-nv,3.),0.,1.);}
  #endif
  #ifdef FLAME
  {float h=saturate((vP.y-115.)/34.);float core=pow(saturate(dot(N,-V)),1.6);vec3 c=mix(vec3(.10,.22,.9)*.25,vec3(1.,.62,.24),smoothstep(.02,.3,h));c=mix(c,vec3(1.,.82,.5),core*smoothstep(.2,.6,h));L=c*uLampC*(6.+34.*core*smoothstep(.1,.45,h)*(1.-.4*h));al=0.;L*=core*.9+.1;}
+ #endif
+ #ifdef NOBLUR
+ al=0.;
  #endif
  o=vec4(L,al);}`);

@@ -142,7 +142,7 @@ vec3 roomColor(vec3 p,vec3 d,float lod){
  vec3 X;bool desk=false;
  if(d.y<-1e-4){float t=(DESKY-p.y)/d.y;X=p+d*t;desk=X.x>uDeskRect.x&&X.x<uDeskRect.z&&X.z>uDeskRect.y&&X.z<uDeskRect.w;}
  vec3 deskC=vec3(0.);
- if(desk){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;deskC=textureLod(tDesk,uv,lod).rgb;}
+ if(desk){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;deskC=textureLod(tDesk,uv,lod).rgb;vec2 e2=smoothstep(vec2(0.),vec2(.05),uv)*smoothstep(vec2(0.),vec2(.05),1.-uv);float k2=e2.x*e2.y;if(k2<.999)deskC=mix(panoLod(tPano,normalize(X),lod*.7),deskC,k2);}
  else X=boxProject(p,d);
  vec4 c=uVP*vec4(X,1.);vec3 back=desk?deskC:panoLod(tPano,normalize(X),lod*.7);
  if(c.w<=0.)return back;
@@ -165,18 +165,21 @@ vec3 copper(vec3 P,vec3 N){vec3 q=(uShipInv*vec4(P,1.)).xyz;vec2 g=vec2(q.x/1.22
  float r=hash12(c+17.),r2=hash12(c*1.7+3.);vec3 a=mix(vec3(.30,.17,.085),vec3(.36,.22,.12),r);a=mix(a,vec3(.11,.20,.155),smoothstep(.55,1.,r2)*.75);
  a*=.75+.5*vnoise(q*1.7);float e=min(min(f.x,1.-f.x)*1.22,min(f.y,1.-f.y)*.36);a*=.72+.28*smoothstep(0.,.03,e);
  return a;}
-float causAt(vec3 p,float dep,float st){vec3 L=refract(-uDirA,vec3(0,1,0),1./IOR_W);vec2 xz=p.xz-L.xz/L.y*(p.y);float c=textureLod(tCaus,wuv(xz),clamp(max(dep*.12,log2(st*2.6+1e-3)),0.,5.)).r;return mix(1.,c,saturate(dep*.35));}
+// what the surface lets through where the beam reaching p came in: r = shadow of the rig, g = shadow times caustic; the deeper, the softer
+uniform sampler2D tLit;
+float beamAt(vec3 p,float dep,float st){vec3 L=refract(-uDirA,vec3(0,1,0),1./IOR_W);vec2 xz=p.xz-L.xz/L.y*p.y;vec2 c=textureLod(tLit,wuv(xz),clamp(max(1.+dep*.16,log2(st*2.6+1e-3)),0.,5.)).rg;return mix(c.r,c.g,saturate(dep*.35));}
 float exitCyl(vec3 p,vec3 d){vec2 o=vec2(p.y-AY,p.z),q=d.yz;float a=max(dot(q,q),1e-4),b=dot(o,q),c=dot(o,o)-RI*RI;return (-b+sqrt(max(b*b-a*c,0.)))/a;}
 // light reaching a point in the water from the key lights (after surface transmission)
+uniform float uBub;
 vec3 lightIn(vec3 p,float dep,float st){vec3 L=refract(-uDirA,vec3(0,1,0),1./IOR_W);vec3 k=uSigA+uSigS*.35;
  float path=min(min(dep/max(-L.y,.3),40.),exitCyl(p,uDirA));
- vec3 s=uColA*exp(-k*path)*shadowHard(tShA,uMatA,p)*causAt(p,dep,st);
+ vec3 s=uColA*exp(-k*path)*beamAt(p,dep,st);
  if(uColB.r>.01)s+=uColB*exp(-k*min(exitCyl(p,uDirB),dep/max(uDirB.y,.2)))*.85;
  return s*.92;}
 float hg(float c,float g){float g2=g*g;return (1.-g2)/(4.*PI*pow(max(1e-3,1.+g2-2.*g*c),1.5));}
 vec3 ambIn(vec3 p,float dep){float r=length(vec2(p.y-AY,p.z));float wall=max(0.,RI-r);vec3 k=uSigA+uSigS*.25;
  return uAmbTop*exp(-k*dep*1.3)+uAmbSide*exp(-k*wall*1.6);}
-vec3 bubblesAt(vec3 p,float dep){return dep>6.?vec3(0.):vec3(.8,.95,1.)*textureLod(tFoam,wuv(p.xz),1.).z*exp(-dep*.9);}
+vec3 bubblesAt(vec3 p,float dep){return dep>6.?vec3(0.):vec3(.8,.95,1.)*textureLod(tFoam,wuv(p.xz),0.).z*exp(-dep*.9);}
 // radiance arriving at p from direction d (p inside water)
 vec3 traceWater(vec3 p,vec3 d,float rnd){
  p.y=min(p.y,etaAt(p.xz)-.03);vec3 L=vec3(0.),T=vec3(1.);vec3 st=uSigA+uSigS;
@@ -187,7 +190,7 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
   const int NS=WS;float pa=.6*hg(dot(d,uDirA),.72)+.4*.0796;
   float te=min(t,5./max(st.g,.01));vec3 acc=vec3(0.);float prev=0.;
   for(int i=0;i<NS;i++){float u=(float(i)+1.)/float(NS);float tt=te*u*u;float dt=tt-prev;float tm=prev+dt*(.47+.06*rnd);prev=tt;vec3 q=p+d*tm;float dep=max(0.,etaAt(q.xz)-q.y);
-   vec3 bub=bubblesAt(q,dep)*1.1;vec3 ss=uSigS+bub;vec3 a=exp(-(st)*tm);
+   vec3 bub=bubblesAt(q,dep)*uBub;vec3 ss=uSigS+bub;vec3 a=exp(-(st)*tm);
    vec3 li=lightIn(q,dep,dt);acc+=a*(ss*(li*pa*1.6+ambIn(q,dep)))*dt*exp(-bub*dt*.5);}
   L+=T*acc;T*=exp(-st*t);
   p=p+d*t;
@@ -199,8 +202,16 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
   // far glass wall: water -> glass -> air as a thin parallel plate, with exact outer refraction
   vec3 N=nInner(p);vec3 g=refract(d,-normalize(N+wob(p+57.,.020,1.3)),IOR_W/IOR_G);if(dot(g,g)<.5){d=reflect(d,-N);p-=N*.03;T*=.9;continue;}
   float tg=exitOuter(p+N*.01,g);vec3 q=p+g*tg;vec3 M=normalize(nOuter(q)+wob(q,.014,1.)+wob(q+31.,.007,3.1));float c=dot(g,M);float F=fresnel(max(c,0.),IOR_G,1.);
+#ifdef BODY
+  F=mix(1.,F,smoothstep(.755,.87,c)); // seen from above through a rough sea, the edge of total reflection has no outline
+#define OUTK .35
+#define OUTL 3.
+#else
+#define OUTK 1.
+#define OUTL 1.
+#endif
   vec3 gl=exp(-vec3(.030,.010,.018)*tg);
-  if(F<.999){vec3 o=refract(g,-M,IOR_G);L+=T*gl*(1.-F)*roomColor(q,o,1.);}
+  if(F<.999){vec3 o=refract(g,-M,IOR_G);L+=T*gl*(1.-F)*OUTK*roomColor(q,o,OUTL);}
   T*=F*gl*gl;if(max(T.r,max(T.g,T.b))<.03)return L;
   vec3 r=reflect(g,-M);vec3 w=refract(r,N,IOR_G/IOR_W);if(dot(w,w)<.5)w=reflect(d,-N);d=normalize(w);p=p-N*.05;
  }

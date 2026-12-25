@@ -32,11 +32,7 @@ for o in list(bpy.data.objects):
     me=o.data; co=np.empty(len(me.vertices)*3,np.float32); me.vertices.foreach_get('co',co); co=co.reshape(-1,3)*900; g=np.c_[co[:,0],co[:,2],-co[:,1]]; meta['bounds'][o.name]=[[round(float(v),2) for v in g.min(0)],[round(float(v),2) for v in g.max(0)]]
     me.transform(Matrix.Scale(900,4)); me.calc_loop_triangles(); tris+=len(me.loop_triangles)
     for i,m in enumerate(me.materials):
-        if m.name=='spyglass_leather':                          # its texture scale lives in the UVs at runtime
-            uv=me.uv_layers['UVMap'].data
-            for p in me.polygons:
-                if p.material_index==i:
-                    for l in p.loop_indices: uv[l].uv*=.5
+        pass
 print('tris',tris); meta['tris']=tris
 bpy.ops.export_scene.gltf(filepath=CACHE+'room_raw.glb',export_format='GLB',export_yup=True,export_texcoords=True,export_normals=True,export_tangents=False,export_materials='EXPORT',export_image_format='NONE',export_animations=False,export_cameras=False,export_lights=False,export_extras=False,export_apply=False)
 # ---- how much of the bottle volume sees the sun and the flame

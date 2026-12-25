@@ -59,8 +59,10 @@ def apply_mods(o):
 def smooth_angle(o,deg=35):
     activate(o); bpy.ops.object.shade_smooth_by_angle(angle=math.radians(deg)) if hasattr(bpy.ops.object,'shade_smooth_by_angle') else None
 def bevel(o,w,seg=2,angle=35,weighted=True):
+    """rounded arrises; everything is shaded smooth and area-weighted, so flats stay flat, bevels and gentle outline curves read as curves"""
+    o.data.polygons.foreach_set('use_smooth',[True]*len(o.data.polygons))
     b=o.modifiers.new('b','BEVEL'); b.width=w; b.segments=seg; b.limit_method='ANGLE'; b.angle_limit=math.radians(angle); b.harden_normals=False
-    if weighted: o.modifiers.new('w','WEIGHTED_NORMAL').keep_sharp=True
+    if weighted: o.modifiers.new('w','WEIGHTED_NORMAL').keep_sharp=False
     apply_mods(o); return o
 def grid_faces(nu,nv,wrap_u=False):
     """verts laid out [v*nu+u]; if wrap_u the last column joins the first. returns faces and per-loop (iu,iv) with unwrapped seam index"""
@@ -69,14 +71,40 @@ def grid_faces(nu,nv,wrap_u=False):
         for u in range(nu if wrap_u else nu-1):
             u1=(u+1)%nu if wrap_u else u+1; f.append((v*nu+u,v*nu+u1,(v+1)*nu+u1,(v+1)*nu+u)); l+=[(u,v),(u+1,v),(u+1,v+1),(u,v+1)]
     return f,np.array(l,np.float32)
-def lathe(name,prof,seg=48,mat=None,tile=.09,axis='Z',loc=(0,0,0),sharp=35,uvmode='tile',cap=False):
+def turned(prof,it=2,cap=.0005,sharp=35.):
+    """profile as a turner leaves it: gentle bends become curves, hard corners get a small fillet; long flats get a support ring next to the fillet"""
+    p=[np.array(q,float) for q in prof]; hard=[]                  # hard: where a real corner was; only there may shading be held flat
+    for _ in range(it):
+        q=[p[0]]
+        for i in range(1,len(p)-1):
+            a,b=p[i-1]-p[i],p[i+1]-p[i]; la,lb=np.linalg.norm(a),np.linalg.norm(b)
+            if la<1e-9 or lb<1e-9: continue
+            t=math.degrees(math.acos(max(-1,min(1,-a.dot(b)/la/lb))))
+            if t<(6 if _==0 else 13): q.append(p[i]); continue
+            if t>=sharp: hard.append(p[i])
+            m=1. if t<sharp else cap; q+=[p[i]+a/la*min(.25*la,m),p[i]+b/lb*min(.25*lb,m)]
+        p=q+[p[-1]]
+    q=[p[0]]
+    for a,b in zip(p[:-1],p[1:]):
+        l=np.linalg.norm(b-a)
+        near=lambda c:any(np.linalg.norm(c-k)<1.5*cap for k in hard)
+        if l>.0030 and near(a): q.append(a+(b-a)*.0003/l)
+        if l>.0030 and near(b): q.append(b-(b-a)*.0003/l)
+        q.append(b)
+    return np.array(q)
+def lathe(name,prof,seg=48,mat=None,tile=.09,axis='Z',loc=(0,0,0),sharp=35,uvmode='tile',cap=False,fine=True,knurl=None):
     """prof: [(r,h)...] ordered so that outward normals result when going up with the solid on the axis side"""
-    prof=np.array(prof,float); n=len(prof); a=np.arange(seg)/seg*2*math.pi; V=[]
+    prof=turned(prof) if fine else np.array(prof,float); n=len(prof); a=np.arange(seg)/seg*2*math.pi; V=[]
     for r,h in prof:
-        r=max(r,1e-5); V+= [(r*math.cos(t),r*math.sin(t),h) for t in a]
+        r=max(r,1e-5); kn=(1-knurl[1]*(np.arange(seg)%2)) if knurl and r>knurl[0] else np.ones(seg); V+= [(r*k_*math.cos(t),r*k_*math.sin(t),h) for t,k_ in zip(a,kn)]
     F,L=grid_faces(seg,n,True); s=np.concatenate([[0],np.cumsum(np.hypot(np.diff(prof[:,0]),np.diff(prof[:,1])))]); R=prof[:,0].max(); k=max(1,round(2*math.pi*R/tile)) if uvmode=='tile' else 1
     uv=np.stack([L[:,0]/seg*k,s[L[:,1].astype(int)]/tile],-1); o=mesh(name,V,F,uv,mat)
     bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.dissolve_degenerate(bm,dist=2e-5,edges=bm.edges); bmesh.ops.remove_doubles(bm,verts=[v for v in bm.verts if math.hypot(v.co.x,v.co.y)<3e-5],dist=6e-5); bm.to_mesh(o.data); bm.free()
+    if uvmode=='tile':                                          # faces square to the axis: planar map, no pinched swirl at the pole
+        ul=o.data.uv_layers['UVMap'].data
+        for p in o.data.polygons:
+            if abs(p.normal.z)>.9:
+                for li in p.loop_indices: c=o.data.vertices[o.data.loops[li].vertex_index].co; ul[li].uv=(c.x/tile+.31,c.y/tile+.17)
     if axis=='X': o.data.transform(Matrix.Rotation(math.pi/2,4,'Y'))
     elif axis=='Y': o.data.transform(Matrix.Rotation(-math.pi/2,4,'X'))
     o.location=loc; smooth_angle(o,sharp); return o
@@ -105,15 +133,15 @@ def tube(name,pts,rad,seg=10,mat=None,closed=False,ulen=.012,up=(0,0,1),flat=1.,
     if not closed:
         F.append(tuple(range(seg-1,-1,-1))); uv+=[(.5,.5)]*seg; F.append(tuple((n-1)*seg+k for k in range(seg))); uv+=[(.5,.5)]*seg
     return mesh(name,V,F,uv,mat)
-def boxuv(o,tile=(.3,.15),grain='X',off=(0,0)):
+def boxuv(o,tile=(.3,.15),grain='X',off=(0,0),endgrain=1.):
     """box projection (metres/tile) with the texture's u along `grain`"""
     me=o.data; uv=me.uv_layers['UVMap'].data; g='XYZ'.index(grain)
     for p in me.polygons:
         n=p.normal; k=max(range(3),key=lambda i:abs(n[i])); ax=[i for i in range(3) if i!=k]
         if g in ax: a=g; b=[i for i in ax if i!=g][0]
-        else: a,b=ax                                             # end grain: just use the plane
+        else: a,b=ax                                             # end grain: the plane, with the pores cut across
         for li in p.loop_indices:
-            c=me.vertices[me.loops[li].vertex_index].co; uv[li].uv=(c[a]/tile[0]+off[0],c[b]/tile[1]+off[1]+k*.37)
+            c=me.vertices[me.loops[li].vertex_index].co; uv[li].uv=(c[a]/tile[0]*(1 if g in ax else endgrain)+off[0],c[b]/tile[1]+off[1]+k*.37)
 def box(name,size,loc=(0,0,0),mat=None,bev=.0008,seg=2,grain='X',tile=(.3,.15),off=(0,0),rot=0):
     sx,sy,sz=[s/2 for s in size]; V=[(x,y,z) for z in(-sz,sz) for y in(-sy,sy) for x in(-sx,sx)]; F=[(0,2,3,1),(4,5,7,6),(0,1,5,4),(2,6,7,3),(0,4,6,2),(1,3,7,5)]
     o=mesh(name,V,F,None,mat,False)

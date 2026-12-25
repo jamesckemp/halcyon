@@ -72,6 +72,7 @@ YARDS = {
     'mizzen': _yards(MIZ, [13.1, 17.95, 22.95, 27.65, 31.2], [18.2, 15.8, 14.2, 11.2, 8.6], [0.42, 0.36, 0.31, 0.24, 0.18], [0.86, 0.68, 0.45, 0.34, 0.26]),
 }
 ALL_YARDS = [y for m in ('fore', 'main', 'mizzen') for y in YARDS[m].values()]
+JACK_ANG = math.radians(18.0)            # jackstay (head of the sail) above the forward side of the yard: the canvas hangs clear in front of it
 
 # ------------------------------------------------------------------ bowsprit, jibboom, spanker
 STEEVE = math.radians(16.0)

@@ -164,8 +164,8 @@ def build_yard(y):
     # bands: sling band, quarter bands, yardarm bands
     for tt, wd in ((0.0, 0.16), (-0.07, 0.06), (0.07, 0.06), (-0.27, 0.06), (0.27, 0.06), (-0.55, 0.05), (0.55, 0.05), (-0.93, 0.05), (0.93, 0.05)):
         band(y.pt(tt), y.d, float(y.r(tt)), w=wd, t=0.010, nseg=16)
-    # jackstay: iron rod on eyebolts along the top-forward quarter of the yard
-    ja = math.radians(48)
+    # jackstay: iron rod on eyebolts along the forward side of the yard, a little above its middle
+    ja = plan.JACK_ANG
     jdir = np.array([0, math.sin(ja), 0]) + y.f * math.cos(ja)
     n_eye = max(int(y.L / 0.85), 6)
     for s in (1, -1):
@@ -225,7 +225,11 @@ for y in plan.ALL_YARDS: build_yard(y)
 # ------------------------------------------------------------------ bowsprit, jibboom, dolphin striker, whiskers
 bd = plan.BS_DIR; ju = plan.JB_UP
 ts = np.linspace(0, 1, 7)
-g.tube(WHITE, [plan.BS_HEEL + (plan.BS_CAP + bd * 0.05 - plan.BS_HEEL) * t for t in ts], plan.BS_R * (1 - 0.20 * ts ** 1.5), nseg=22, C=(0.97, 0.96, 0.93))
+bsL = float(np.linalg.norm(plan.BS_CAP + bd * 0.05 - plan.BS_HEEL)); tk_ = 4.45 / bsL            # black inboard and through the bow, white from the collar out
+for mat_, ta, tb, cc in ((BLACK, 0.0, tk_, (0.16, 0.16, 0.16)), (WHITE, tk_, 1.0, (0.97, 0.96, 0.93))):
+    tt_ = np.linspace(ta, tb, 5)
+    g.tube(mat_, [plan.BS_HEEL + (plan.BS_CAP + bd * 0.05 - plan.BS_HEEL) * t for t in tt_], plan.BS_R * (1 - 0.20 * tt_ ** 1.5), nseg=22, C=cc)
+band(plan.BS_STEM + bd * 0.15, bd, plan.BS_R * (1 - 0.20 * tk_ ** 1.5), w=0.12, t=0.03, mat=BLACK, nseg=22, C=(0.16, 0.16, 0.16))   # collar
 for dd in (1.2, 2.0):                                        # gammoning irons
     band(plan.BS_STEM + bd * dd, bd, plan.BS_R * (1 - 0.2 * ((4.3 + dd) / 11.05) ** 1.5), w=0.10, t=0.014, nseg=22)
 rcap = plan.BS_R * 0.80
@@ -256,9 +260,10 @@ for s in (1, -1):
     p0 = plan.BS_CAP + np.array([0, 0.05, s * (rcap + 0.05)]); p1 = plan.BS_CAP + np.array([-0.35, -0.10, s * plan.WHISKER])
     g.tube('iron', [p0, p1], [0.04, 0.028], nseg=8)
     g.ball('iron', 0.045, M=T(*p1), n=6)
-# bees / knightheads either side of the bowsprit at the stem
+# knightheads: the two bow timbers that rise through the rail either side of the bowsprit, inside the planking
+XKH = 28.7; ykh = float(hf.y_top(XKH)); zkh = max(float(hf.hb(XKH, ykh)) - 0.14 - 0.09, plan.BS_R + 0.10 + 0.09)
 for s in (1, -1):
-    g.box(WHITE, (0.9, 0.5, 0.16), M=frame(plan.BS_STEM - bd * 0.55 + np.array([0, -0.05, s * (plan.BS_R + 0.09)]), ex=bd, ey=ju), bevel=0.03)
+    g.box(BLACK, (0.22, 0.95, 0.18), M=T(XKH, ykh + 0.35 - 0.475, s * zkh), bevel=0.03, C=(0.16, 0.16, 0.16))
 
 # ------------------------------------------------------------------ spanker boom and gaff
 bg, be = plan.BOOM_GOOSE, plan.BOOM_END

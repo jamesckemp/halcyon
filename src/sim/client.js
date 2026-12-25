@@ -4,13 +4,14 @@
 //   sim.prev, sim.curr      the latest two frames, see Frame below
 //   sim.sample()            interpolated ship pose at the display time, plus {a} = blend weight between prev and curr
 //   sim.sampleSails(out,a)  interpolated cloth vertices (ship-local)
-//   sim.setWeather(name|preset, {instant}) .tap(x,z,strength) .tilt(ax,az) .pause(on) .timeScale(k) .dispose()
+//   sim.setWeather(name|preset, {instant}) .tap(x,z,strength,radius) .tilt(ax,az) .pause(on) .timeScale(k) .dispose()
 //   await sim.advance(seconds)   deterministic stepping while paused (screenshots)
-//   sim.onFrame(cb) / sim.drainSpray(cb)   cb(x,y,z,vx,vy,vz,amount) once for every spray event since the last call
+//   sim.onFrame(cb) / sim.drainSpray(cb)   cb(x,y,z,vx,vy,vz,amount) once for every spray event since the last call:
+//   position [m], launch velocity [m/s], amount 0..1 (1 = about 2 m3 of water); sources: hull, rail, glass and breaking crests in a gale
 //
 // Frame = { t, field: Float32Array(nx*nz*4) [eta,u,w,breaking], ship: {pos[3], quat[4] xyzw, vel[3], angVel[3]},
 //           wind: {x, z, speed (gusty, 10 m), mean, dir (rad), wet 0..1, frost 0..1}, sails: Float32Array, table: [{id,type,group,mast,offset,nu,nv,set,furled}],
-//           spray: Float32Array stride 7, sprayCount, stats }
+//           spray: Float32Array stride 7, sprayCount, stats {Hs: 4 x rms of the whole surface, 4 s smoothing, ...} }
 import { slerp } from './dynamics/math.js';
 
 const load = async a => (typeof a === 'string' || a instanceof URL ? (await fetch(a)).json() : a);
@@ -44,7 +45,7 @@ export async function createSim({ hydro, sails, seed = 1, nx, nz, weather = 'bre
     sampleSails(out, a = pose.a) { const c = sim.curr, p = sim.prev || c; if (!c) return out; const x = p.sails, y = c.sails; for (let i = 0; i < out.length; i++) out[i] = x[i] + (y[i] - x[i]) * a; return out; },
     drainSpray(cb) { let n = 0; for (const s of sprayQ) for (let o = 0; o < s.length; o += 7, n++) cb(s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], s[o + 6]); sprayQ.length = 0; return n; },
     onFrame(cb) { listeners.add(cb); return () => listeners.delete(cb); },
-    setWeather(p, { instant = false, settle: st } = {}) { send({ type: 'weather', preset: p, instant, settle: st }); }, tap(x, z, strength = 1) { send({ type: 'tap', x, z, strength }); }, tilt(ax, az) { send({ type: 'tilt', ax, az }); },
+    setWeather(p, { instant = false, settle: st } = {}) { send({ type: 'weather', preset: p, instant, settle: st }); }, tap(x, z, strength = 1, radius) { send({ type: 'tap', x, z, strength, radius }); }, tilt(ax, az) { send({ type: 'tilt', ax, az }); },
     pause(on = true) { paused = on; offset = null; send({ type: 'pause', on }); }, timeScale(value) { scale = value; offset = null; send({ type: 'timeScale', value }); },
     advance(seconds) { const k = ++id; return new Promise(r => { waiting.set(k, r); send({ type: 'advance', seconds, id: k }); }); }, dispose() { w.terminate(); },
   });

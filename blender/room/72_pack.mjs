@@ -4,7 +4,7 @@ import { NodeIO, Accessor, TextureInfo } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization, KHRMaterialsEmissiveStrength } from '@gltf-transform/extensions';
 import { weld, dedup, prune, reorder } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
-const H = path.dirname(fileURLToPath(import.meta.url)), W = H + '/cache/web/', OUT = path.resolve(H, '../../public/assets/room');
+const H = path.dirname(fileURLToPath(import.meta.url)), W = H + '/cache/web/', OUT = process.env.ROOM_OUT || path.resolve(H, '../../public/assets/room');   // ROOM_OUT: try a build without touching the live files
 await MeshoptEncoder.ready; await MeshoptDecoder.ready; fs.mkdirSync(OUT, { recursive: true });
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
 const doc = await io.read(H + '/cache/room_raw.glb'), root = doc.getRoot(), mats = JSON.parse(fs.readFileSync(H + '/cache/mats.json')), map = JSON.parse(fs.readFileSync(W + 'map.json'));

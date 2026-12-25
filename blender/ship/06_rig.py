@@ -30,14 +30,20 @@ def chainp(*segs):
     for s in segs[1:]: out.append(np.asarray(s, float)[1:])
     return np.concatenate(out)
 
-def rope(id, kind, pts, r, color='manila', dyn=None):
+def rope(id, kind, pts, r, color='manila', dyn=None, lead=None):
+    """dyn = (sail, corner) the last point is made fast to; lead = index of the last fixed point (block): only the part after it moves"""
     k = 2
     base = id
     while id in IDS: id = '%s_%d' % (base, k); k += 1
     IDS.add(id)
     d = dict(id=id, kind=kind, radius=round(float(r), 4), color=color, points=np.round(np.asarray(pts, float), 3).tolist())
-    if dyn: d['dynamicEnd'] = dict(sail=dyn[0], corner=dyn[1])
+    if dyn: d['dynamicEnd'] = dict(sail=dyn[0], corner=dyn[1], lead=int(lead if lead is not None else 0))
     ROPES.append(d)
+
+def led(id, kind, fixed, last, r, color='manila', dyn=None):
+    """rope whose fixed part runs through blocks and whose last leg goes to a sail corner that moves"""
+    P = chainp(*fixed, last)
+    rope(id, kind, P, r, color, dyn=dyn, lead=len(P) - len(np.asarray(last)))
 
 def block(p, d=(0, 1, 0), s=1.0):
     BLOCKS.append((np.asarray(p, float), unit(np.asarray(d, float)), s))
@@ -235,7 +241,7 @@ for side in (1, -1):
 SAILS = []
 def jack(y, t):
     """point on the jackstay (where the head of the sail is bent)"""
-    ja = math.radians(48)
+    ja = plan.JACK_ANG
     jdir = np.array([0, math.sin(ja), 0]) + y.f * math.cos(ja)
     return y.pt(t) + jdir * (float(y.r(t)) + 0.06)
 
@@ -265,13 +271,22 @@ for m in MASTS:
     if big:
         square_sail(Y['course'], None, 'courses', clew_y=(6.7 if m is FORE else 6.4), roach=0.55, reefs=(0.16,), nu=28, nv=20)
     # foot roaches sized so that the foot centre clears the top / the stays that leave the mast ahead of the sail
-    r_lt = (m.top + 1.55) - (Y['course'].y + 0.45)
+    r_lt = (m.top + 0.30) - (Y['course'].y + 0.45)
     square_sail(Y['lower_topsail'], Y['course'], 'topsails', roach=round(r_lt, 2), nu=24, nv=12)
     square_sail(Y['upper_topsail'], Y['lower_topsail'], 'topsails', roach=0.45 * k, reefs=(0.22,), nu=24, nv=14)
-    r_tg = (m.hounds + 1.15) - (Y['upper_topsail'].y + 0.4)
+    r_tg = (m.hounds + (0.80 if m is FORE else 0.55)) - (Y['upper_topsail'].y + 0.4)
     square_sail(Y['topgallant'], Y['upper_topsail'], 'topgallants', roach=round(r_tg, 2), nu=20, nv=12)
-    r_ro = (m.tg + 0.75) - (Y['topgallant'].y + 0.35)
+    r_ro = (m.tg + 0.50) - (Y['topgallant'].y + 0.35)
     square_sail(Y['royal'], Y['topgallant'], 'royals', roach=round(max(r_ro, 0.3), 2), nu=16, nv=10)
+
+def stowed(sid, group, tack, head, clew):
+    """ends of the furled bundle: between the masts it is made up on the foot of the stay, a headsail lies along the boom abaft its tack (stage 07 builds the same)"""
+    luff = float(np.linalg.norm(head - tack))
+    if group != 'headsails': return dict(a=tack, b=tack + unit(head - tack) * min(0.15 * luff + 0.6, 2.8))
+    Lb = min(0.62 * float(np.linalg.norm(clew - tack)) + 1.2, 5.2); r0 = 0.085 + 0.0042 * luff
+    if sid == 'fore_topmast_staysail': p = [plan.BS_CAP - bd * (d + 0.15) + ju * (plan.BS_R * 0.64 + r0 * 0.5) - np.array([0, 0, plan.BS_R * 0.575 + 0.05]) for d in (0.25, Lb)]
+    else: p = [plan.JB_HEEL + jd * float((tack - jd * d - plan.JB_HEEL) @ jd) + ju * (0.12 + r0 * 0.55) for d in (0.25, Lb)]
+    return dict(a=p[0], b=p[1])
 
 def stay_sail(sid, group, mast, stay_id, f_tack, f_head, clew, nu=14, nv=18, lead=None):
     a, b = STAYS[stay_id]                                   # a upper, b lower
@@ -283,7 +298,7 @@ def stay_sail(sid, group, mast, stay_id, f_tack, f_head, clew, nu=14, nv=18, lea
              corners=dict(head=head, tack=tack, clew=clew),
              headLine=[tack + (head - tack) * t for t in np.linspace(0, 1, 13)],
              clewAnchor=clew, sheetLead=lead, roach=0.0, cloths=int(round(float(np.linalg.norm(clew - tack)) / 0.61)), reefBands=[],
-             furlTo=dict(node='furled_' + sid, a=tack, b=tack + (head - tack) * 0.42, stay=stay_id))
+             furlTo=dict(node='furled_' + sid, **stowed(sid, group, tack, head, clew), stay=stay_id))
     SAILS.append(d); return d
 
 def stay_pt(sid, f):
@@ -300,7 +315,7 @@ jib('inner_jib', 'inner_jib_stay', 0.045, 0.78, 6.6, 1.9, 1.45, fx(22.4))
 jib('fore_topmast_staysail', 'fore_topmast_stay', 0.06, 0.80, 5.6, 1.5, 1.35, fx(21.7))
 rail_pt = lambda x: np.array([x, float(hf.y_dc(x)) + hf.H_MAIN + 0.05, LEE * (float(hf.hb(x, float(hf.y_dc(x)) + hf.H_MAIN)) - hf.BULW_T - 0.12)])
 def between(sid, group, mast, stay_id, f_tack, f_head, dx, dy, zc, lead):
-    tack = stay_pt(stay_id, f_tack)
+    old = stay_pt(stay_id, f_tack); f_tack = 0.45 / float(np.linalg.norm(STAYS[stay_id][0] - STAYS[stay_id][1])); tack = old          # tack 0.45 m from the mast; the clew stays where the old tack put it
     return stay_sail(sid, group, mast, stay_id, f_tack, f_head, tack + np.array([dx, dy, LEE * zc]), lead=lead, nu=14, nv=16)
 between('main_topmast_staysail', 'staysails', 'main', 'main_topmast_stay', 0.10, 0.80, -8.6, -1.7, 1.5, rail_pt(1.5))
 between('main_topgallant_staysail', 'staysails', 'main', 'main_topgallant_stay', 0.10, 0.80, -8.0, -1.3, 1.3, rail_pt(0.6))
@@ -317,9 +332,27 @@ SAILS.append(dict(id='spanker', type='gaff', group='spanker', mast='mizzen', nu=
                   clewAnchor=sp_cl, roach=0.35, cloths=int(round(float(np.linalg.norm(sp_cl - sp_tk)) / 0.61)), reefBands=[0.80],
                   furlTo=dict(node='furled_spanker', a=sp_th, b=sp_pk, mast_a=sp_tk, mast_b=sp_th)))
 SBY = {s['id']: s for s in SAILS}
+# what a square sail can touch besides its own yard and mast: capsules (a, b, r) with the side the canvas stays on (used by the cloth)
+def touch(sid, a, b, r, side):
+    a = np.asarray(a, float); b = np.asarray(b, float); u = unit(b - a); side = np.asarray(side, float); side = unit(side - u * float(side @ u))
+    SBY[sid].setdefault('contacts', []).append(dict(a=a, b=b, r=r, side=side))
+def on_stay(sid, stay_id, r, up):          # up: the foot rides over the stay;  else: the belly lies behind it
+    a, b = STAYS[stay_id]; touch(sid, a, b, r, (0, 1, 0) if up else (0, -1, 0))
+on_stay('fore_upper_topsail', 'fore_topmast_stay', 0.20, False); on_stay('fore_royal', 'fore_royal_stay', 0.14, False)
+for m in MASTS:
+    n_ = m.name; nose = 0.80 * m.topw
+    for dx_ in (0.45, 0.95):                                              # the top: the foot of the lower topsail lies on its fore edge in light air
+        touch(n_ + '_lower_topsail', m.ax(m.top + 0.10, dx=nose * dx_, z=-1.25 * m.k), m.ax(m.top + 0.10, dx=nose * dx_, z=1.25 * m.k), 0.20, (0, 1, 0))
+    on_stay(n_ + '_lower_topsail', n_ + '_stay', 0.14, True)
+    on_stay(n_ + '_topgallant', 'outer_jib_stay' if m is FORE else n_ + '_topmast_stay', 0.14, True)
+    on_stay(n_ + '_royal', n_ + '_topgallant_stay', 0.10, True)
+    if m is not MIZ:
+        for sd in (1, -1):                                                # the course against the foremost shroud
+            o = plan.shroud_set(m, sd)[0]; touch(n_ + '_course', o['U'], o['H'], 0.12, YARDS[n_]['course'].f)
 
 # ================================================================== RUNNING RIGGING
 RUN = 0.014
+CLEW_BIGHT = 0.11     # depth of the bight of a slack clewline / its length
 def yard_under(y, t, d=0.0):
     return y.pt(t) - np.array([0, float(y.r(t)) + d, 0])
 def yard_aft(y, t, d=0.0):
@@ -341,17 +374,20 @@ for y in plan.ALL_YARDS:
 # ---- brace leads (see the gaps under the roached feet of the sails of the mast the brace leads to)
 def mast_lead(m, y, side, dx):
     return m.sax(y, dx=dx, z=side * (float(m.spar_r(y)) + 0.14))
+def stay_lead(sid, f, side):
+    """block seized to the legs of a lower stay, ahead of the sails of the mast the stay belongs to (the feet of its topsails leave no gap for a brace)"""
+    a, b = STAYS[sid]; return b + (a - b) * f + np.array([0, -0.12, side * 0.30])
 rail_out = lambda x, side: np.array([x, float(hf.y_top(x)) + 0.16, side * (float(hf.hb(x, float(hf.y_top(x)))) - 0.02)])
 BR = {
     ('fore', 'course'): lambda s: (rail_out(M_.xd + 8.3, s), 'waist_' + SD[s], None),
-    ('fore', 'lower_topsail'): lambda s: (mast_lead(M_, M_.top - 0.62, s, 0.0), 'fife_main', M_),
-    ('fore', 'upper_topsail'): lambda s: (M_.ax(M_.top + 0.42, dx=0.05, z=s * (M_.head + 0.13)), 'fife_main', M_),
-    ('fore', 'topgallant'): lambda s: (M_.ax(M_.hounds + 0.22, dx=M_.dxt, z=s * (M_.thead + 0.12)), 'main_' + SD[s], M_),
-    ('fore', 'royal'): lambda s: (M_.ax(M_.tg + 0.42, dx=M_.dxg, z=s * 0.16), 'main_' + SD[s], M_),
+    ('fore', 'lower_topsail'): lambda s: (mast_lead(M_, M_.top - 1.10, s, 0.0), 'fife_main', M_),
+    ('fore', 'upper_topsail'): lambda s: (stay_lead('main_stay', 0.44, s), 'fife_fore', None),
+    ('fore', 'topgallant'): lambda s: (M_.ax(M_.hounds - 0.45, dx=M_.dxt, z=s * (M_.thead + 0.12)), 'main_' + SD[s], M_),
+    ('fore', 'royal'): lambda s: (M_.ax(M_.tg - 0.30, dx=M_.dxg, z=s * 0.20), 'main_' + SD[s], M_),
     ('main', 'course'): lambda s: (rail_out(-24.2, s) + np.array([0, 0.75, 0]), 'quarter_' + SD[s], None),
-    ('main', 'lower_topsail'): lambda s: (mast_lead(Z, Z.top - 0.60, s, 0.0), 'fife_mizzen', Z),
-    ('main', 'upper_topsail'): lambda s: (Z.ax(Z.hounds + 0.20, dx=Z.dxt, z=s * (Z.thead + 0.12)), 'miz_' + SD[s], Z),
-    ('main', 'topgallant'): lambda s: (Z.ax(Z.tg + 0.36, dx=Z.dxg, z=s * 0.14), 'miz_' + SD[s], Z),
+    ('main', 'lower_topsail'): lambda s: (stay_lead('mizzen_stay', 0.50, s), 'fife_main', None),
+    ('main', 'upper_topsail'): lambda s: (Z.ax(Z.hounds - 0.32, dx=Z.dxt, z=s * (Z.thead + 0.12)), 'miz_' + SD[s], Z),
+    ('main', 'topgallant'): lambda s: (Z.ax(Z.tg - 0.20, dx=Z.dxg, z=s * 0.17), 'miz_' + SD[s], Z),
     ('main', 'royal'): lambda s: (Z.ax(Z.roy + 0.30, dx=Z.dxg, z=s * 0.10), 'poop_' + SD[s], Z),
     ('mizzen', 'course'): lambda s: (rail_out(M_.xd - 6.3, s), 'main_' + SD[s], None),
     ('mizzen', 'lower_topsail'): lambda s: (mast_lead(M_, M_.top - 1.5, s, -0.40), 'fife_main', M_),
@@ -384,11 +420,11 @@ for y in plan.ALL_YARDS:
         # lift
         yl = {'course': m.cap - 0.12, 'lower_topsail': m.hounds - 1.0, 'upper_topsail': m.tcap - 0.25, 'topgallant': m.tg + 0.10, 'royal': m.roy + 0.08}[y.kind]
         lp = m.sax(yl, z=side * (float(m.spar_r(yl)) + 0.10)) if y.kind != 'course' else m.ax(yl, dx=0.1, z=side * (m.head + 0.14))
-        la = y.pt(side * 0.975) + [0, float(y.r(0.975)), 0]
+        la = y.pt(side * 0.975) + [0, float(y.r(0.975)) * 0.7, 0] - y.f * float(y.r(0.975)) * 0.75
         if y.kind == 'course':
             block(lp, (0, 1, 0), 1.0)
             rope(tag + '_lift', 'lift', chainp(sag(la, lp, None, k=0.004), lead_down(m, lp - [0, 0.15, 0], 'fife_' + mn, side)), 0.016)
-        else:
+        elif y.kind != 'lower_topsail':          # the lower topsail yard stands on its crane and needs none (they would cut through the upper topsail)
             rope(tag + '_lift', 'lift', sag(la, lp, None, k=0.004), 0.013 if y.kind != 'royal' else 0.012, 'tarred')
         if sid is None: continue
         S = SBY[sid]; ck = 'clew' + SD[side]
@@ -397,14 +433,14 @@ for y in plan.ALL_YARDS:
         if y.kind == 'course':
             xs_ = clew[0] - (7.5 if m is FORE else 9.0)
             sl = rail_out(xs_, side) - np.array([0, 0.45, side * 0.0])
-            rope(tag + '_sheet', 'sheet', chainp(sag(belay(('fore_' if m is FORE else 'main_') + SD[side]), sl, 0.0), sag(sl, clew, None, k=0.03 if side < 0 else 0.008)), 0.022, dyn=(sid, ck))
+            led(tag + '_sheet', 'sheet', [sag(belay(('fore_' if m is FORE else 'main_') + SD[side]), sl, 0.0)], sag(sl, clew, None, k=0.03 if side < 0 else 0.008), 0.022, dyn=(sid, ck))
             block(sl, (1, 0, 0), 1.2)
             if m is FORE:
                 tl_ = np.array([26.75, float(hf.y_fo(26.6)) + 0.42, side * (float(hf.hb(26.4, float(hf.y_top(26.4)))) + 1.15)])       # cathead
                 tp = belay('focsle_' + SD[side])
             else:
                 tl_ = rail_out(clew[0] + 6.5, side) - np.array([0, 0.35, 0]); tp = belay('waist_' + SD[side])
-            rope(tag + '_tack', 'tack', chainp(sag(tp, tl_, 0.0), sag(tl_, clew, None, k=0.008 if side < 0 else 0.04)), 0.022, dyn=(sid, ck))
+            led(tag + '_tack', 'tack', [sag(tp, tl_, 0.0)], sag(tl_, clew, None, k=0.008 if side < 0 else 0.04), 0.022, dyn=(sid, ck))
             block(tl_, (1, 0, 0), 1.2)
         else:
             # sheet: fife rail -> block under the middle of the yard below -> sheave at its yardarm -> clew
@@ -413,21 +449,23 @@ for y in plan.ALL_YARDS:
             jc += 1
             pin = belay('fife_' + mn)
             pre = down(m, q, pin, side, jc) if below.y > m.top else sag(q, pin, 0.0)
-            rope(tag + '_sheet', 'sheet', chainp(pre[::-1], sag(q, e, 0.03), [e, clew]), rr, 'wire' if y.kind in ('lower_topsail', 'upper_topsail') else 'manila', dyn=(sid, ck))
-        # clewline (clew garnet on the courses): pin -> block near the mast under the yard -> quarter block -> clew
-        qb = yard_under(y, side * 0.33, 0.12); cb = yard_under(y, side * 0.09, 0.14)
+            led(tag + '_sheet', 'sheet', [pre[::-1], sag(q, e, 0.03)], [e, clew], rr, 'wire' if y.kind in ('lower_topsail', 'upper_topsail') else 'manila', dyn=(sid, ck))
+        # clewline (clew garnet on the courses): pin -> block near the mast under the yard -> block at the yardarm -> down
+        # the after side of the leech to the clew, slack, in a shallow bight abaft the canvas
+        qb = yard_under(y, side * 0.90, 0.07) - y.f * 0.12; cb = yard_under(y, side * 0.09, 0.14) - y.f * 0.06
         block(qb, (0, 1, 0), 0.9); block(cb, (0, 1, 0), 0.9)
         jc += 1
         pin = belay(mn[:4].replace('mizz', 'miz') + '_' + SD[side] if mn != 'mizzen' else 'miz_' + SD[side])
         pre = down(m, cb, pin, side, jc)
-        rope(tag + '_clewline', 'clewline', chainp(pre[::-1], [cb, qb], [qb, clew]), RUN, dyn=(sid, ck))
+        tc = np.linspace(0, 1, 7)[:, None]
+        led(tag + '_clewline', 'clewline', [pre[::-1], sag(cb, qb, 0.05)], qb + (clew - qb) * tc - (y.f + y.d * side * 0.5) * (2.2 * CLEW_BIGHT * float(np.linalg.norm(clew - qb)) * tc * (1 - tc ** 3)), RUN, dyn=(sid, ck))
         # buntlines: pin -> block under the top / at the mast above the yard -> block on the yard (the part down the
         # face of the sail belongs to the cloth)
         nb = 2 if y.kind == 'course' else 1
         for b_ in range(nb):
             tb = side * (0.20 + 0.25 * b_)
             yb = y.pt(tb) + np.array([0, float(y.r(tb)) + 0.05, 0]) + y.f * 0.10
-            ub = m.sax(y.y + 1.0, dx=0.25, z=side * (float(m.spar_r(y.y + 1.0)) + 0.10 + 0.07 * b_)) if y.kind != 'course' else m.ax(m.top - 0.45, dx=0.75, z=side * (0.35 + 0.2 * b_))
+            ub = m.sax(y.y + 0.55, dx=0.02, z=side * (float(m.spar_r(y.y + 0.55)) + 0.10 + 0.07 * b_)) if y.kind != 'course' else m.ax(m.top - 0.45, dx=0.75, z=side * (0.35 + 0.2 * b_))
             block(ub, (0, 1, 0), 0.8)
             jc += 1
             pin = belay(('fore_' if m is FORE else 'main_' if m is MAIN else 'miz_') + SD[side])
@@ -462,22 +500,26 @@ for s in SAILS:
     jc += 1
     pin = belay(('fore_' if m is F else 'main_' if m is M_ else 'miz_') + SD[side])
     mp = m.sax(hb_[1] - 0.6, dx=-0.05, z=side * (float(m.spar_r(hb_[1] - 0.6)) + 0.08))
-    rope(s['id'] + '_halyard', 'halyard', chainp(down(m, mp, pin, side, jc)[::-1], [mp, hb_], [hb_, head]), RUN, dyn=(s['id'], 'head'))
+    rope(s['id'] + '_halyard', 'halyard', chainp(down(m, mp, pin, side, jc)[::-1], [mp, hb_], [hb_, head]), RUN, dyn=(s['id'], 'head'), lead=len(down(m, mp, pin, side, jc)))
     # downhaul: forecastle / mast pin -> block at the tack -> head
     if s['group'] == 'headsails':
         dp = belay('focsle_P'); via = plan.BS_STEM + bd * 0.4 + ju * (plan.BS_R + 0.12) + np.array([0, 0, -0.25])
-        rope(s['id'] + '_downhaul', 'downhaul', chainp(sag(dp, via, 0.0), sag(via, tack + [0, 0.05, 0], None, k=0.01), [tack + [0, 0.05, 0], head]), 0.012, dyn=(s['id'], 'head'))
+        led(s['id'] + '_downhaul', 'downhaul', [sag(dp, via, 0.0), sag(via, tack + [0, 0.05, 0], None, k=0.01)], [tack + [0, 0.05, 0], head], 0.012, dyn=(s['id'], 'head'))
         block(tack + [0, 0.05, 0], (0, 1, 0), 0.7)
         sp_ = belay('focsle_S')
     else:
         lowm = F if m is M_ else M_
         dp = belay('fife_' + lowm.name)
-        rope(s['id'] + '_downhaul', 'downhaul', chainp(sag(dp, tack + [0, 0.05, 0], None, k=0.004), [tack + [0, 0.05, 0], head]), 0.012, dyn=(s['id'], 'head'))
+        # down the after side of the mast through the lubber hole, not across the sails set on it
+        jc += 1; ya = float(tack[1]) - 0.05
+        ma_ = lowm.sax(ya, dx=-float(lowm.spar_r(ya)) - 0.14, z=side * 0.16); lh = lubber(lowm, side, jc)
+        block(ma_, (0, 1, 0), 0.7)
+        led(s['id'] + '_downhaul', 'downhaul', [sag(dp, lh, 0.0), [lh, ma_], [ma_, tack + [0, 0.05, 0]]], [tack + [0, 0.05, 0], head], 0.012, dyn=(s['id'], 'head'))
         block(tack + [0, 0.05, 0], (0, 1, 0), 0.7)
         sp_ = belay(('main_' if m is M_ else 'miz_') + 'S')
     lead = np.asarray(s['sheetLead'])
     block(lead + [0, 0.12, 0], (0, 1, 0), 1.0)
-    rope(s['id'] + '_sheet', 'sheet', chainp(sag(sp_, lead + [0, 0.12, 0], 0.0), sag(lead + [0, 0.12, 0], clew, None, k=0.01)), 0.016, dyn=(s['id'], 'clew'))
+    led(s['id'] + '_sheet', 'sheet', [sag(sp_, lead + [0, 0.12, 0], 0.0)], sag(lead + [0, 0.12, 0], clew, None, k=0.01), 0.016, dyn=(s['id'], 'clew'))
     # tack lashing
     rope(s['id'] + '_tack', 'tack', [b + unit(a - b) * 0.15, tack], 0.014, 'tarred', dyn=(s['id'], 'tack'))
 
@@ -511,16 +553,18 @@ rope('spanker_tack', 'tack', [bg + bdir * 0.15 + [0, 0.12, 0], sp_tk], 0.014, 't
 rope('spanker_head_outhaul', 'halyard', [gp - gdir * 0.05 - [0, 0.07, 0], sp_pk], 0.012, dyn=('spanker', 'peak'))
 # flag halyards
 FLAGS = []
-en_top = gp + gdir * 0.02 - np.array([0, 0.12, 0])
-en_bot = np.array([hf.XTAFF + 0.45, float(hf.y_poop(hf.XTAFF + 0.45)) + 1.0, 1.1])
-hl = en_top + unit(en_bot - en_top) * np.array([1, 1, 1])
-rope('ensign_halyard', 'flag_halyard', sag(en_top, en_bot, None, k=0.02), 0.006)
-e0 = en_top + unit(en_bot - en_top) * 0.35; e1 = en_top + unit(en_bot - en_top) * (0.35 + 1.9)
+# the ensign halyard runs down to the boom end parallel to the leech, on the lee side of it, so the flag flies clear of the spanker
+en_top = gp + gdir * 0.06 + np.array([-0.12, -0.09, 0.20]); en_bot = be + np.array([-0.25, 0.10, 0.45])
+block(en_top, (0, 1, 0), 0.5)
+ld_ = unit(sp_cl - sp_pk); e0 = en_top + ld_ * 0.2 + [-0.13, 0, 0.10]; e1 = e0 + ld_ * 1.9
+rope('ensign_halyard', 'flag_halyard', chainp([en_top, e0], [e0, e1], sag(e1, en_bot, None, k=0.004)), 0.006)
 FLAGS.append(dict(id='ensign', type='red_ensign', hoist=[e0, e1], fly=3.6, note='hoist[0] = upper corner; flies to leeward of the hoist line'))
 tr = M_.ax(M_.truck + 0.02, dx=M_.dxg)
 jc += 1
-rope('house_flag_halyard', 'flag_halyard', chainp(sag(tr, lubber(M_, -1, jc), 0.0), sag(lubber(M_, -1, jc), belay('fife_main'), 0.0)), 0.006)
-FLAGS.append(dict(id='house_flag', type='house', hoist=[tr + [-0.06, -0.10, 0], tr + [-0.06 - 1.25 * math.tan(M_.rake), -1.35, 0]], fly=2.0, note='at the main truck'))
+tr = tr + np.array([-0.09, 0.0, 0.10])                       # over the lee sheave of the truck, so the bunting does not blow through the pole
+rope('house_flag_halyard', 'flag_halyard', chainp(sag(tr, lubber(M_, 1, jc), 0.0), sag(lubber(M_, 1, jc), belay('fife_main'), 0.0)), 0.006)
+hd_ = unit(lubber(M_, 1, jc) - tr)
+FLAGS.append(dict(id='house_flag', type='house', hoist=[tr + hd_ * 0.10, tr + hd_ * 1.35], fly=2.0, note='at the main truck'))
 
 # ================================================================== mesh hardware
 def block_tpl():

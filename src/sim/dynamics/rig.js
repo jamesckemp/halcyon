@@ -10,7 +10,7 @@ function along(poly, t) { if (poly.length === 2) return mix(poly[0], poly[1], t)
 
 export const CANVAS = {
   furlTime: 8, // s, from fully set to stowed
-  square: { weft: 0.07, warp: 0.06, sigma: 0.95, D: 2.0 }, fore: { weft: 0.008, warp: 0.006, sigma: 0.75, D: 1.6 },
+  square: { weft: 0.065, warp: 0.04, foot: 0.7, taut: 0.6, sigma: 0.95, D: 2.0 }, lowerTopsail: { weft: 0.10, warp: 0.14, foot: 0.06, taut: 0.8, sigma: 0.95, D: 2.0 }, fore: { weft: 0.008, warp: 0.006, sigma: 0.75, D: 1.6 },
   added: 2.0, // kg/m2, added mass of air moving with a cloth disturbance of about 6 m wavelength (2 rho / k)
 };
 
@@ -21,10 +21,10 @@ export class SailSim {
     const sq = this.type === 'square', nu = this.nu = def.nu, nv = this.nv = def.nv, rest = new Float64Array(nu * nv * 3), K = def.K; // K: normalised geometry
     this.K = K; const P = (u, v) => sq ? this.squarePoint(u, v) : this.type === 'gaff' ? this.gaffPoint(u, v) : this.triPoint(u, v);
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = P(i / (nu - 1), j / (nv - 1)); rest.set(p, 3 * (j * nu + i)); }
-    const tight = sq ? 0 : Math.min(0.012, 0.09 / Math.max(1, len(sub(K.clewP, K.top || K.head[K.head.length - 1])))); const m = sq ? CANVAS.square : CANVAS.fore, bump = x => 4 * x * (1 - x);
-    const su = sq ? (u, v) => m.weft * (0.12 + 0.88 * smooth(v / 0.4)) * (v > 0.97 ? 0.85 : 1) : this.type === 'gaff' ? (u, v) => m.weft * (0.35 + 0.65 * smooth(v / 0.3)) * (v > 0.97 ? 0.6 : 1) : (u, v) => m.weft * (v > 0.97 ? 0.5 : 1) * (0.4 + 0.6 * smooth((1 - v) / 0.12)) + 0;
+    const tight = sq ? 0 : Math.min(0.012, 0.09 / Math.max(1, len(sub(K.clewP, K.top || K.head[K.head.length - 1])))); const m = sq ? /lower_topsail/.test(def.yard || def.id) ? CANVAS.lowerTopsail : CANVAS.square : CANVAS.fore, bump = x => 4 * x * (1 - x);
+    const su = sq ? (u, v) => m.weft * (0.12 + 0.88 * smooth(v / 0.4)) * lerp(1, m.foot, smooth((v - m.taut) / (1 - m.taut))) : this.type === 'gaff' ? (u, v) => m.weft * (0.35 + 0.65 * smooth(v / 0.3)) * (v > 0.97 ? 0.6 : 1) : (u, v) => m.weft * (v > 0.97 ? 0.5 : 1) * (0.4 + 0.6 * smooth((1 - v) / 0.12)) + 0;
     const sv = sq ? (u, v) => m.warp * Math.pow(bump(u), 0.6) : (u, v) => m.warp * bump(u) - tight * Math.pow(u, 6); // leech rope of a fore-and-aft sail hauled taut by the sheet
-    this.m = m; this.cloth = new Cloth({ nu, nv, rest, slackU: su, slackV: sv, sigma: m.sigma, added: CANVAS.added, EA: sq ? [3.2e5, 4.2e5] : [6.4e5, 8.4e5], D: m.D });
+    this.m = m; this.cloth = new Cloth({ nu, nv, rest, slackU: su, slackV: sv, sigma: m.sigma, added: CANVAS.added, EA: sq ? [3.2e5, 4.2e5] : [6.4e5, 8.4e5], D: m.D, ropeFoot: sq ? 30 : 6 });
     this.scale = Math.sqrt(this.cloth.restArea); { const c = this.cloth, k = (nv - 2) * nu + 1; this.fine = clamp(0.62 / Math.min(c.LV[k], c.LU[k] * 1.2), 1, 1.45); if (!sq) this.fine = Math.max(this.fine, 1.2); } // finer mesh, smaller steps
     this.attach(); this.applyStage(); this.edge = new Float64Array(nu * nv); this.uv = [];
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const u = i / (nu - 1), v = j / (nv - 1), e = sq ? Math.pow(Math.abs(2 * u - 1), 6) * smooth(v * 3) + 0.5 * Math.pow(v, 8) : Math.pow(u, 7) * bump(clamp(v * 0.9 + 0.05, 0, 1)) + 0.35 * Math.pow(v, 9) * bump(u); this.edge[j * nu + i] = e; }
@@ -55,7 +55,7 @@ export class SailSim {
     } else {
       this.H = len(sub(K.top, K.tack)); for (let j = 0; j < nv; j++) c.setPin(vx(0, j), 1); for (let i = 1; i < nu; i++) c.setPin(vx(i, 0), 1); // luff on its hanks, head cringle on the halyard
       line(nu - 1, nv - 1, K.anchor[0], { kind: 'sheet', L0: Math.max(0.15, len(sub(K.clewP, K.anchor[0]))) });
-      this.furlAxis = K.furl || [K.tack, mix(K.tack, K.clewP, 0.75)]; this.axes = [this.furlAxis]; this.stackTo = K.furl ? clamp(len(sub(K.furl[1], K.furl[0])) / this.H, 0.035, 1) : 0.035; // part of the stay the furled sail lies on
+      this.furlAxis = K.furl || [K.tack, mix(K.tack, K.clewP, 0.75)]; this.axes = [this.furlAxis]; const fd = K.furl && sub(K.furl[1], K.furl[0]), lu = sub(K.top, K.tack); this.stackTo = fd && dot(fd, lu) > 0.9 * len(fd) * len(lu) ? clamp(len(fd) / this.H, 0.035, 1) : 0.035; // part of the stay the furled sail lies on
       line(nu - 1, nv - 1, mix(this.furlAxis[0], this.furlAxis[1], 0.9), { kind: 'haul', end: 0.3 });
     }
     c.lines = lines; c.hotChains = c => { const R = c.rows, C = c.cols, m = nv - 1, n = nu - 1; return this.type === 'square' ? [R[m - 1], C[1], C[n - 1], C[0], C[n], R[m]] : [C[n - 1], R[m - 1], C[n], R[m]]; }; c.buildChains(); // the corners carry the load: sweep the chains around them once more
@@ -70,6 +70,7 @@ export class SailSim {
       if (r.kind === 'sheet') { r.on = g < 0.5; r.L = r.L0 + 2.2 * this.H * smooth(g / 0.5); }
       else { const a = r.kind === 'buntline' ? smooth((g - 0.05) / 0.62) : r.kind === 'brail' ? smooth(g / 0.72) : smooth(g / 0.6), full = (r.kind === 'buntline' || r.kind === 'leechline' ? this.H * 1.12 : r.L0 * 1.12 + 0.5); r.on = g > 0.001; r.L = Math.max(r.end, r.kind === 'brail' ? r.L0 * 1.15 * (1 - a) : full * (1 - a)); }
     }
+    for (const q of c.caps) if (q.soft) q.off = g > 0.4; // canvas being gathered up goes over the yard
     this.gr = g > 0.5 ? lerp(this.H * 0.75, 0.42, smooth((g - 0.5) / 0.42)) : 0;
     if (this.type !== 'square' && this.type !== 'gaff') { // hanks slide down the stay as the halyard is let go
       const q = 1 - (1 - this.stackTo) * smooth((g - 0.06) / 0.62); for (let j = 0; j < nv; j++) { const v = j / (nv - 1), p = mix(K.tack, K.top, (1 - v) * q), k = 3 * j * nu; c.x[k] = p[0]; c.x[k + 1] = p[1]; c.x[k + 2] = p[2]; }
@@ -130,14 +131,26 @@ export function normaliseSail(d) {
   o.nu = clamp(Math.round(W / 0.85) + 1, o.type === 'square' ? 15 : 11, 22); o.nv = clamp(Math.round(H / (o.type === 'square' ? 0.6 : 1.0)) + 1, 12, 20); return o;
 }
 
+/** the ensign flies along the lee side of the spanker: remember for every vertex the nearest bit of canvas (point, normal, in reach) */
+function lookOut(f, s) {
+  const N = f.near, x = f.cloth.x, X = s.cloth.x, { nu, nv } = s, J = Math.ceil(nv * 0.7), h = mix(f.def.hoist[0], f.def.hoist[1], 0.5), sg = Math.sign(dot(sub(h, s.K.c), s.K.n)), on = s.f > 0.5;
+  for (let k = 0; k < f.cloth.n; k++) { const q = 3 * k, o = 7 * k; N[o + 6] = 0; if (!on) continue; let b = 1.2, m = -1; for (let i = 0; i < J * nu; i++) { const c = 3 * i, dx = x[q] - X[c], dy = x[q + 1] - X[c + 1], dz = x[q + 2] - X[c + 2], d = dx * dx + dy * dy + dz * dz; if (d < b) { b = d; m = i; } } if (m < 0) continue;
+    const i = m % nu, j = (m - i) / nu, a = 3 * (m - (i ? 1 : 0)), c = 3 * (m + (i < nu - 1 ? 1 : 0)), d = 3 * (m - (j ? nu : 0)), e = 3 * (m + (j < nv - 1 ? nu : 0)), ux = X[c] - X[a], uy = X[c + 1] - X[a + 1], uz = X[c + 2] - X[a + 2], vx = X[e] - X[d], vy = X[e + 1] - X[d + 1], vz = X[e + 2] - X[d + 2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = (nx * s.K.n[0] + ny * s.K.n[1] + nz * s.K.n[2] < 0 ? -sg : sg) / (Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-9);
+    N[o] = X[3 * m]; N[o + 1] = X[3 * m + 1]; N[o + 2] = X[3 * m + 2]; N[o + 3] = nx * l; N[o + 4] = ny * l; N[o + 5] = nz * l; N[o + 6] = 1; }
+}
+function clearOf(f) { const N = f.near, { x, w, n } = f.cloth; for (let k = 0; k < n; k++) { const o = 7 * k, q = 3 * k; if (!N[o + 6] || w[k] === 0) continue; const s = 0.15 - ((x[q] - N[o]) * N[o + 3] + (x[q + 1] - N[o + 1]) * N[o + 4] + (x[q + 2] - N[o + 2]) * N[o + 5]); if (s > 0) { x[q] += s * N[o + 3]; x[q + 1] += s * N[o + 4]; x[q + 2] += s * N[o + 5]; } } }
+
 export class Rig {
   constructor(json, { seed = 1, substeps = 5, masts = null } = {}) {
     const r = rng(seed * 31 + 5); this.r = r; this.sub = substeps; this.defs = json.sails.map(normaliseSail); this.sails = this.defs.map(d => new SailSim(d, r)); this.flags = (json.flags || []).map(d => new Flag(d, r)); this.all = [...this.sails, ...this.flags];
     let off = 0; this.table = this.all.map(s => { const e = { id: s.id, type: s.type, group: s.group || 'flag', mast: s.mast || null, offset: off, nu: s.nu, nv: s.nv, set: 1, furled: false, cloths: s.def.cloths ?? null, recut: !!s.def.recut }; off += s.nu * s.nv * 3; return e; }); this.length = off;
-    this.load = new Float64Array(6); this.t = 0; this.wet = 0; this.frost = 0; this.wetT = 0; this.frostT = 0; this.fr = { g: [0, -G, 0], a: [0, 0, 0], W: new Float64Array(9), om: [0, 0, 0] }; this.tick = 0; this.masts = masts || json.masts || null; this.yards = json.yards || null; this.setupContacts(); this.tmp = [0, 0, 0];
+    this.load = new Float64Array(6); this.t = 0; this.wet = 0; this.frost = 0; this.wetT = 0; this.frostT = 0; this.fr = { g: [0, -G, 0], a: [0, 0, 0], W: new Float64Array(9), om: [0, 0, 0] }; this.tick = 0; this.masts = masts || json.masts || null; this.yards = json.yards || null; this.setupContacts(); this.tmp = [0, 0, 0]; const sp = this.sails.find(s => s.type === 'gaff'), en = this.flags.find(f => /ensign/.test(f.id)); if (sp && en) { this.ensign = en; this.driver = sp; en.near = new Float64Array(en.cloth.n * 7); en.cloth.gather = () => clearOf(en); }
   }
   /** square sails lie against their mast when aback or slatting. Mast axes come from the file, else from the yards they carry */
   setupContacts() {
+    for (const s of this.sails) { if (s.type !== 'square') continue; // in light air the canvas hangs against its own yard; stays and tops it can touch come with the sail
+      const y = this.yards?.[s.def.yard], C = s.cloth.caps; if (y) C.push({ a: add(y.centre, y.dir, -y.length / 2), b: add(y.centre, y.dir, y.length / 2), r: y.dia / 2 - 0.05, side: s.K.fwd, soft: true });
+      for (const q of s.def.contacts || []) C.push({ a: q.a, b: q.b, r: q.r - 0.1, side: q.side, soft: true }); }
     if (this.yards && !this.masts) { // the front of the mast lies just behind the yard that is slung there: capsule from yard to yard
       const R = 0.3, front = y => add(y.centre, y.fwd, -(y.dia / 2 + 0.1) - R), lower = { course: null, lower_topsail: 'course', upper_topsail: 'lower_topsail', topgallant: 'upper_topsail', royal: 'topgallant' };
       for (const s of this.sails) { const y = s.type === 'square' && this.yards[s.def.yard]; if (!y) continue; const low = this.yards[s.mast + '_' + lower[s.def.yard.slice(s.mast.length + 1)]], b = front(y); b[1] += 0.3; const a = low ? front(low) : [b[0] + 0.03 * (b[1] - 2), 2, b[2]]; s.cloth.caps.push({ a, b, r: R, side: s.K.fwd }); }
@@ -179,7 +192,7 @@ export class Rig {
       if (!isFlag) { if (s.f !== s.target) { if (s.delay > 0) s.delay -= dt; else { s.f += clamp(s.target - s.f, -dt / CANVAS.furlTime, dt / CANVAS.furlTime); s.applyStage(); } } s.furled = s.f <= 0; if (s.furled) { this.table[si].set = 0; this.table[si].furled = true; continue; } }
       if ((si + this.tick) % 10 === 0 || this.tick < 2) this.shelter(s);
       this.localWind(s, ship, wind); if (isFlag || (si + this.tick) & 1) this.turbulence(s, U, isFlag ? dt : 2 * dt, isFlag); cl.pre = isFlag ? 1 : s.spill;
-      const ns = Math.round(ns0 * (s.fine || 1)), h = dt / ns; for (let i = 0; i < ns; i++) { cl.flip = (ns - i) & 1; cl.substep(h, fr, i === ns - 1); cl.friction(isFlag ? 0.12 : 0.55); }
+      if (s === this.ensign) lookOut(s, this.driver); const ns = Math.round(ns0 * (s.fine || 1)), h = dt / ns; for (let i = 0; i < ns; i++) { cl.flip = (ns - i) & 1; cl.substep(h, fr, i === ns - 1); cl.friction(isFlag ? 0.12 : 0.55); }
       const F = cl.Fsum; for (let i = 0; i < 6; i++) this.load[i] += F[i]; const T = this.table[si]; T.set = s.f; T.furled = false;
     }
     return this.load;

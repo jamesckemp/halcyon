@@ -51,9 +51,10 @@ export class Environment {
     this.comp = null; this.last = '';
   }
   /** comps: {window,sun,lamp} each {env:{c,g,peak}, far:{c,g,peak}} with THREE.Texture c,g */
-  setComponents(comps, yaw, sun) {
+  setComponents(comps, yaw, sun, lamp) {
     this.comp = ['window', 'sun', 'lamp'].map(k => comps[k]); this.yaw = yaw; this.sunInfo = sun;
     this.info = this.comp.map((c, i) => analyse(smallDecode(c.env.c.image, c.env.g.image, c.env.peak), yaw, i === 2 ? 14 : 5));
+    if (lamp) { this.info[2].E = lamp.E; this.info[2].dir = lamp.dir; } // the flame is far too small and bright for the panorama to hold: it is given as a source of its own
     this.last = ''; this.done = this.stage = undefined;
   }
   piece(r, n) {

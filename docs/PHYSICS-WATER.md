@@ -92,8 +92,9 @@ gamma becomes 18.
 **Weather changes.** `setSea` blends every parameter with a critically damped filter: 1.6 s for a rising sea,
 which then has to travel in from the windward wall; for a falling sea (new Hs < 0.8 old) 5 s for the height and
 10 s for wavelength, peakedness and spread, so that the commanded sea shrinks while it is still long.
-`setSea(p, true)` starts from the developed commanded field instead; a sea of significant steepness
-kp Hs/2 > 0.2 (the storm) starts at the height of that steepness.
+`setSea(p, true)` starts from the developed commanded field instead, at the height of steepness kp Hs/2 = 0.3 at most
+(the storm just reaches that). The tank is only about 3 by 1.4 storm waves wide, so a draw of random phases can fall well
+short of its Hs at t = 0 (seed 5: 2.7 m of 4.6 m); such a start is scaled up to the target, by a factor 1.4 at most.
 
 ## 5. Breaking
 
@@ -140,12 +141,22 @@ These act only on steep or extreme states; in the calm, fog, snow and breeze pre
   wavemaker within 0.8 ... 1.25 (1.12 for a spectrum at alphaMax). What that cannot give is fed as a growth rate
   A w(k) of the modes around the peak (log-normal band, sigma_ln k = 0.35), A <= 0.02 1/s, PI-controlled. This is
   a relaxation to the target, 10 to 20 times stronger than physical wind input, and it is isotropic.
+* **Saturated and rising seas.** The loops above are too slow for two cases. (1) The storm, whose spectrum is at
+  alphaMax: breaking takes out more than the walls may send in, and the hull takes its share; with the ship in the tank
+  the height settled at 3.2 - 3.9 m of 4.6. (2) A rising sea, which would have to travel in from the walls at the group
+  velocity (4 - 5 m/s). In both the growth rate also answers the height of the whole tank (2 s mean, seiches excluded)
+  directly: A = I + 0.5 ln(f Hs_target / Hs), 0 <= A <= 0.12 1/s, f = 1 for a settled saturated sea and 0.75 for a sea
+  that is still rising or not saturated (so that breeze, rain, snow, fog and calm never feel it once developed). An
+  e-folding time of 8 s for the height is some 100 times faster than wind does it: weather in the bottle is speeded up,
+  the waves themselves are not. When the wind drops the growth is cut off within 1.5 s.
 * **Decaying sea.** While the tank holds more than 1.3 times the commanded height a viscosity nu up to 0.1 m2/s
   acts (decay rate 2 nu k^2: 20 s for a 10 m wave, 6 min for a 48 m wave). Off in a steady or rising sea.
 * **Tilt.** `setAcceleration(ax, az)` adds -a.(x - x_c) to psi_t; magnitude limited to 0.5 m/s2 (2.9 deg):
   the static set-up a x/g is then already +-4 m at the ends. The seiche modes (wavelengths over ~100 m, below
   every sea state) carry a friction on psi, decay time 40 s (Q = 5) growing with the seiche variance.
-* **Tap.** `tap(x, z, s)`: pressure impulse of peak s * 3 kPa s with a Gaussian footprint of 2.5 m standard radius.
+* **Tap.** `tap(x, z, s, r)`: pressure impulse of peak s * 3 kPa s with a Gaussian footprint of standard radius r
+  (default 2.5 m). In a calm: s = 3, r = 2.5 gives a highest crest of 0.39 m after 2 s; s = 3, r = 5: 0.30 m; s = 6, r = 4:
+  0.59 m, still 0.34 m after 5 s; s = 8, r = 5: 0.68 m. `Simulation.tap` limits s to 8 and r to 1 - 10 m.
 
 ## 8. Verification of the solver (`tests/water-core.test.js`, `tests/water-waves.test.js`)
 
@@ -172,7 +183,7 @@ nonlinear near its centre for the first second.
 ## 9. Sea states in the bottle (`tests/water-preset-*.test.js`, `water-zones`, `water-weather`)
 
 Seed 1, grid 192 x 96, statistics over the ship's area x in [-40, 43], z in [-20, 20], 130 s after 30 s of settling
-(storm: 110 s after 80 s). Tp from the S^4 centroid of the Welch spectrum of 153 probe records; direction from the
+(storm: after 20 s). Tp from the S^4 centroid of the Welch spectrum of 153 probe records; direction from the
 mean energy flux -<eta_t grad eta>; "progressive" = |flux| / sqrt(<eta_t^2><|grad eta|^2>) (1 = one plane wave,
 0 = standing).
 
@@ -183,38 +194,59 @@ mean energy flux -<eta_t grad eta>; "progressive" = |flux| / sqrt(<eta_t^2><|gra
 | snow   | 0.434 (0.45) -3.6 % | 3.97 (3.92) +1.1 % | 15.7 (22) | 0.80 | 0.065 (0.085) | 0 |
 | breeze | 1.320 (1.35) -2.2 % | 4.30 (4.39) -2.0 % | 21.4 (26) | 0.79 | 0.170 (0.209) | 0.03 % |
 | rain   | 1.839 (1.90) -3.2 % | 4.54 (4.68) -3.0 % | 21.4 (28) | 0.74 | 0.217 (0.260) | 2.1 % |
-| storm  | 4.130 (4.60) -10.2 % | 5.59 (5.63) -0.8 % | 28.5 (30) | 0.66 | 0.325 (0.457) | 15.1 % |
+| storm  | 4.514 (4.60) -1.9 % | 5.64 (5.63) +0.2 % | 28.8 (30) | 0.57 | 0.353 (0.500) | 15.8 % |
 
-* **Storm height.** The preset (Hs 4.6 m at lambda_p 48 m, Hs/lambda = 0.096, kp Hs/2 = 0.30) is steeper than
-  the breaking sea sustains. Mean over 80 - 500 s, seeds 1 - 4, final code: 0.915, 0.987, 0.959, 0.918 of the target (seeds 1, 3, 7, 9 one
-  revision earlier: 0.915, 0.949, 0.937, 0.950); the 110 s window of the test (seed 1) gives 0.898. Halving
-  the eddy viscosity, raising the growth limit to 0.04 1/s, the wavemaker over-drive to 1.2 or alphaMax to 0.05
-  moved this by less than 2 %: it is set by the onset of breaking. The storm test therefore asserts 15 %, the
-  others 12 %. Within the storm Hs (12 s mean) wanders between about 3.7 and 5.2 m over one to two minutes.
+* **Storm height.** The preset (Hs 4.6 m at lambda_p 48 m, Hs/lambda = 0.096, kp Hs/2 = 0.30) is steeper than the
+  wavemaker alone sustains; the growth term of section 7 holds it. With the ship and her canvas in the tank, whole water
+  plane, 20 - 300 s after loading, seeds 11, 5, 1, 2, 3, 12: 4.53, 4.48, 4.48, 4.52, 4.50, 4.53 m
+  (ship's area 4.28 - 4.47 m; first 20 s 4.19 - 4.61 m). Largest roll 17.7 - 21.4 degrees, least clearance under the glass
+  4.8 - 5.5 m, highest crest 5.6 m, no solver reset, no ship fault.
+  Before the growth term answered the height directly the same runs gave 4.06, 3.25 and 3.77 m (seeds 11, 5, 1, 150 s).
 * **Direction** is 2 to 7 degrees below the wind direction: the 25 % reflection of the side walls.
 * **Skewness** is 0.71 - 0.86 of the narrow-band second-order value 3 k sigma D+ (Tayfun 1980), as expected for a
   directional sea of finite bandwidth (Fedele & Tayfun 2009: factor 1 - nu + nu^2, about 0.75).
 * **Crest heights / Hs** (zero up-crossing crests of the probe records; Rayleigh / Tayfun in brackets):
   rain, exceeded by 10 %: 0.576 (0.536 / 0.586), by 1 %: 0.829 (0.759 / 0.859);
-  storm, 10 %: 0.602 (0.536 / 0.624), 1 %: 0.781 (0.759 / 0.934).
-  The storm's highest crests are only 3 % above Rayleigh: they break. Kurtosis 2.7 - 3.0 in all presets.
+  storm, 10 %: 0.602 (0.536 / 0.632), 1 %: 0.845 (0.759 / 0.950). Kurtosis 2.7 - 3.0 in all presets.
 * **Whitecap coverage** for comparison, Monahan & O'Muircheartaigh (1980), W = 3.84e-6 U10^3.41: rain (12 m/s)
   1.8 %, storm (26 m/s) 26 %, breeze (9.5 m/s) 0.8 %. Model: 2.1 %, 15 %, 0.03 %.
 * **Wall zones**, rectangular tank, one component, amplitude / commanded: started from the target state, after
   100 s: lambda 20 m forward 1.000, backward 0.034; 48 m: 1.007, 0.013. From rest, 30 m, after 150 s: 0.989, 0.093
   (the start-up transient decays over minutes: backward 0.4 - 0.5 during the first minute). A free 20 m packet is
   reflected by a zone wall with amplitude ratio 0.41 (12 m: 0.32, 48 m: 0.50, measured earlier).
-* **Weather changes** (seed 1). calm -> storm, Hs of the ship's area every 5 s: 0.21 1.14 2.77 4.33 4.53 4.62 4.31
-  4.01 3.92 3.73 4.03 4.02 m; largest change in one step 1.2 cm. storm -> calm: 3.55 2.88 2.12 1.72 m, then 1.05 m
-  (mean of 20 - 50 s) with zero-crossing period 4.76 s against 4.04 s of the calm sea itself, then 0.26 0.17 0.10
-  0.09 0.10 0.10 m.
+* **Weather changes** (seed 1, no ship). calm -> storm, Hs of the ship's area every 5 s: 0.26 1.45 3.97 6.03 5.27 5.15
+  4.83 4.27 4.45 4.36 4.42 4.58 m (the first group arrives in step and stands 30 % above the mean); largest change in one
+  step 1.9 cm. storm -> calm: 4.54 3.47 2.37 1.82 m, then 1.14 m (mean of 20 - 50 s) with zero-crossing period 4.89 s
+  against 4.05 s of the calm sea itself, then 0.28 0.17 0.11 0.09 0.11 0.11 m. With the ship, whole water plane, calm ->
+  storm after 5, 10, 15, 20 s: 1.2 2.8 3.9 4.8 m (seed 11), 1.2 2.9 3.8 4.8 (5), 1.0 2.2 3.5 4.7 (1), then 4.0 - 5.1 m.
+* **Reported height.** `stats.Hs` of the simulation (log line, light, sound) is 4 x rms of eta over the whole water plane,
+  every 0.1 s, smoothed over 4 s. `water.Hs`, a 12 s mean of the ship's area, is only the solver's own. After storm ->
+  calm (seed 1), real / reported every 10 s: 2.9/3.7 1.7/2.1 1.0/1.2 0.6/0.8 0.27/0.40 0.19/0.26 m.
+
+### 9.1 Spray events (`src/sim/dynamics/spray.js`)
+
+The surface is single-valued and throws no water; spray is a list of launch events for the renderer, without feedback on the
+sea. **Layout:** 7 floats per event, [x, y, z, vx, vy, vz, amount]: world position in m, launch velocity in m/s, amount
+0..1 (1 = about 2 m3 of water). One layout for all sources; `frame.spray` holds `frame.sprayCount` events, those since
+the last frame, at most SPRAY_MAX = 224. After a long `advance` only the last three steps deliver.
+
+* **Spindrift** (`crests`). Every step each 37th cell is looked at (random phase, 498 cells). Where the breaking model has
+  b c_n / 8 m/s > 0.25 the event climbs to the crest of that face and leaves with 0.5 - 0.8 of the local gusty wind at 10 m,
+  1 - 2.5 m/s upwards, amount 0.06 - 0.3. Probability rises from 0 at 13 m/s of wind to 1 at 24 m/s, so rain and breeze
+  throw none. None from under the ship, within 2 m of the glass, or where the drops would be in the glass within 0.4 s. A patch of
+  12 m throws at most 30 a second, all of them at most 128 a frame, so that one breaker cannot use up the budget.
+* **Hull.** Slams of the flared ends and seas running up the side, from the relative velocity of the strips. The amount is
+  the strip estimate times 5 at the bow, 1.5 under the counter and 3 along the side: chosen by eye, not derived. A large
+  splash is split into up to 6 jets.
+* Storm, seed 11, 60 s: 292 spindrift events a second, horizontal speed 11.3 / 16.9 / 24.0 m/s, upwards 1.1 / 1.8 / 2.4 m/s, amount
+  0.08 / 0.13 / 0.21 (5, 50, 95 %); 307 hull events a second. Per step: median 7, 95 % 31, most 76 of 224.
 
 ## 10. Robustness and cost
 
 * `tests/water-chaos-1..4`: 4 x 150 s of storm with random taps (0.3 - 2.5 strength, anywhere in the box), tilt
   requests up to 1.1 m/s2 (steps and ramps), a moving 18 kPa pressure patch and weather flips including bursts
-  0.3 s apart: no non-finite value, no fallback, mean-level drift 0.0e+0 m, largest |eta| 7.3 - 7.8 m (ceiling),
-  largest slope 1.04 - 1.13, largest surface speed 7.3 - 8.4 m/s.
+  0.3 s apart: no non-finite value, no fallback, mean-level drift 0.0e+0 m, largest |eta| 7.5 - 7.8 m (ceiling),
+  largest slope 1.07 - 1.26, largest surface speed 7.7 - 8.5 m/s.
 * Outside the test suite, final code: 8 such runs of 200 s (seeds 41 - 48; largest |eta| 8.06 m, slope 1.21,
   surface speed 8.8 m/s), 4 storms of 500 s, rain 500 s (Hs 0.990 of target), breeze 300 s (0.973): 0 fallbacks.
   Earlier revisions of the same regularisation: 16 more chaos runs (47 simulated minutes), 9 storms of
@@ -236,10 +268,11 @@ mean energy flux -<eta_t grad eta>; "progressive" = |flux| / sqrt(<eta_t^2><|gra
 3. **Order and resolution.** M = 3; shortest wave 3.27 m, 4.5 m in the storm. Steep groups lose energy through
    the filter as well as through the breaking model (section 8). The energy book-keeping of the breaking model
    (`diag.Ebreak`) is of leading order and leaves 3 - 5 % of the initial energy of a breaking group unaccounted.
-4. **Storm.** Does not reach its nominal Hs (section 9); spectrum peakedness is raised to 18 to stay under the
-   saturation level; highest crests breaking-limited; Hs wanders by +-15 %.
+4. **Storm.** Held at its nominal Hs by the growth controller, not by the wind; spectrum peakedness is raised to 18 to stay
+   under the saturation level; Hs wanders by +-15 %.
 5. **Holding Hs.** Wavemaker trim and the amplified, isotropic growth term are controllers, not physics. In the
-   storm the growth term lowers the progressive index (0.66 against 0.74 - 0.80).
+   storm the growth term lowers the progressive index (0.57 against 0.74 - 0.80): the sea looks confused, more than an
+   open one. The quick growth of a rising sea compresses hours into seconds.
 6. **Walls.** Partial reflection is designed: 25 % commanded at the side walls, about 0.3 - 0.5 for waves that
    are not commanded, so 20 - 34 % of the motion in the ship's area is standing. The corner cells use a product
    form of the two wall solutions that is exact only to leading order (deviation from the target 1.4 - 4.4 % rms).
@@ -249,10 +282,12 @@ mean energy flux -<eta_t grad eta>; "progressive" = |flux| / sqrt(<eta_t^2><|gra
    devices. With large tilts in a storm the surface reaches the 0.4 - 0.55 h ceiling at the walls; results there
    are bounded, not accurate. The real bottle's curved glass would carry a transverse slosh as a pendulum without
    wall jets.
-9. **Instant start** is a linear superposition; a storm started this way begins at 2/3 height.
+9. **Instant start** is a linear superposition, scaled up if the draw of phases is low; the first waves of a storm break it in.
 10. **Sub-surface levels** are up to 67 ms old and continued from y = 0, not from the moving surface.
 11. **Statistics** are those of one realisation in a basin 3 by 1.4 peak wavelengths wide (storm): 130 s means of
     Hs scatter by several per cent between seeds.
+
+12. **Spray** (section 9.1) is a rule of thumb on top of the breaking model: no volume is taken from the sea.
 
 ## 12. References
 

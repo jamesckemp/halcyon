@@ -55,7 +55,7 @@ V2, TX = btext.text2d('HALCYON', FONT, size=0.40, spacing=1.18)
 V2 = V2 - [0, 0.5 * (V2[:, 1].min() + V2[:, 1].max())]
 def bow_mapper(side):
     def f(u, v, h):
-        x = 25.75 + side * u * 1.0
+        x = 19.3 + side * u * 1.0            # abaft the anchor and forward of the fore channel, where nothing hangs in front of it
         y = y_dc(x) + 1.075 + v
         return side_map(x, y, h, side)
     return f

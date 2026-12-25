@@ -7,7 +7,7 @@ const cE = new Float64Array(64), cD = new Float64Array(64), nxE = new Float64Arr
 
 export class Cloth {
   /** rest: Float64Array(nu*nv*3) reference surface; slack: {weft(u,v), warp(u,v)} extra length factors */
-  constructor({ nu, nv, rest, slackU = () => 0, slackV = () => 0, sigma = 0.9, added = 2, EA = [3.2e5, 4.2e5], GA = 1.2e4, D = 2, ropeU = 6, ropeV = 6, compress = 40 }) {
+  constructor({ nu, nv, rest, slackU = () => 0, slackV = () => 0, sigma = 0.9, added = 2, EA = [3.2e5, 4.2e5], GA = 1.2e4, D = 2, ropeU = 6, ropeV = 6, ropeFoot = ropeU, compress = 40 }) {
     this.nu = nu; this.nv = nv; const n = this.n = nu * nv; this.x = Float64Array.from(rest); this.p = Float64Array.from(rest); this.v = new Float64Array(3 * n); this.f = new Float64Array(3 * n);
     this.rest = Float64Array.from(rest); this.wind = new Float64Array(3 * n); this.pn = new Float64Array(n).fill(1); this.w = new Float64Array(n); this.m = new Float64Array(n); this.area = new Float64Array(n); this.pin = new Uint8Array(n);
     this.sigma = sigma; this.added = added; this.D = D; this.D0 = D; this.EA = EA; this.compress = compress; this.Fsum = new Float64Array(6);
@@ -27,7 +27,7 @@ export class Cloth {
     }
     const wmin = 0.02; for (let k = 0; k < n; k++) { if (this.area[k] < wmin) this.area[k] = wmin; }
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const k = j * nu + i, hv = j ? (j < nv - 1 ? (this.LV[k] + this.LV[k - nu]) / 2 : this.LV[k - nu] / 2) : this.LV[k] / 2, hu = i ? (i < nu - 1 ? (this.LU[k] + this.LU[k - 1]) / 2 : this.LU[k - 1] / 2) : this.LU[k] / 2;
-      this.aU[k] = this.LU[k] / (EA[0] * Math.max(hv, 0.05) * (j === 0 || j === nv - 1 ? ropeU : 1)); this.aV[k] = this.LV[k] / (EA[1] * Math.max(hu, 0.05) * (i === 0 || i === nu - 1 ? ropeV : 1)); }
+      this.aU[k] = this.LU[k] / (EA[0] * Math.max(hv, 0.05) * (j === 0 ? ropeU : j === nv - 1 ? ropeFoot : 1)); this.aV[k] = this.LV[k] / (EA[1] * Math.max(hu, 0.05) * (i === 0 || i === nu - 1 ? ropeV : 1)); }
     this.bU = new Float64Array(n); this.bV = new Float64Array(n); this.setBending(D); this.setMass(sigma, added);
     this.lines = []; this.caps = []; this.pre = 1; this.drag = 0.02; this.visc = 0.25; this.gather = null; this.buildChains();
   }
@@ -129,10 +129,11 @@ export class Cloth {
   solveLines(dt2) {
     const x = this.x, w = this.w; for (const r of this.lines) { if (!r.on || r.inChain) continue; const q = 3 * r.k, dx = x[q] - r.P[0], dy = x[q + 1] - r.P[1], dz = x[q + 2] - r.P[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz); if (l <= r.L) { r.T = 0; continue; } const wk = w[r.k], s = (l - r.L) / l * wk / (wk + r.al / dt2); x[q] -= s * dx; x[q + 1] -= s * dy; x[q + 2] -= s * dz; }
   }
-  /** masts: the canvas is kept on the side it is set (c.side), over a width that no gap between vertices can straddle */
+  /** masts, yards, stays, tops: the canvas is kept on one side (c.side) of a capsule, over a width that no gap between vertices can straddle */
   collide() {
     const x = this.x, w = this.w, n = this.n;
     for (const c of this.caps) {
+      if (c.off) continue;
       const [ax, ay, az] = c.a, bx = c.b[0] - ax, by = c.b[1] - ay, bz = c.b[2] - az, bb = 1 / (bx * bx + by * by + bz * bz), S = c.side, r = c.r + 0.1, W = 0.6, W2 = (W + r) * (W + r);
       for (let k = 0; k < n; k++) {
         if (w[k] === 0) continue; const q = 3 * k, dx = x[q] - ax, dy = x[q + 1] - ay, dz = x[q + 2] - az; let t = (dx * bx + dy * by + dz * bz) * bb; if (t < 0 || t > 1) continue;

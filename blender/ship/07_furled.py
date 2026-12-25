@@ -11,6 +11,7 @@ STAYS = {k: (np.array(a), np.array(b)) for k, (a, b) in json.load(open(os.path.j
 os.makedirs(os.path.join(HERE, 'build', 'furled'), exist_ok=True)
 MAT = 'canvas_furled'
 GASK = (0.50, 0.40, 0.27)
+TONE = 0.80            # rolled canvas is seen on its weathered outside: duller than a sail with light through it
 rng = np.random.default_rng(11)
 
 def hull2d(P):
@@ -50,7 +51,7 @@ def bundle(g, path, rad, e1, e2, seed, sq=(1.12, 0.86), gaskets=(), nv=18, wrap=
     P = path[:, None, :] + A[..., None] * e1[:, None, :] + B[..., None] * e2[:, None, :]
     P = np.concatenate([P, P[:, :1]], 1)
     UV = np.stack(np.broadcast_arrays(s[:, None], np.concatenate([th[:-1], [2 * np.pi]])[None, :] * float(rad.mean())), -1)
-    col = 0.90 + 0.10 * vnoise(S * 0.7, TH * 0.9, seed + 21, 2)
+    col = TONE * (0.86 + 0.14 * vnoise(S * 0.7, TH * 0.9, seed + 21, 2))
     col = np.concatenate([col, col[:, :1]], 1)
     C = np.stack([col, col * 0.985, col * 0.95], -1).reshape(-1, 3)
     # outward winding needs e1 x e2 = -tangent; otherwise flip the skin and the end caps
@@ -62,7 +63,7 @@ def bundle(g, path, rad, e1, e2, seed, sq=(1.12, 0.86), gaskets=(), nv=18, wrap=
         V = np.concatenate([ring, [cen]]); k = len(ring)
         tri = np.stack([np.arange(k), (np.arange(k) + 1) % k, np.full(k, k)], 1)
         if (end != 0) != inv: tri = tri[:, ::-1]
-        g.add(MAT, V, tri, np.concatenate([UV[end, :-1], [[UV[end, 0, 0], 0]]]), smooth=80, C=(0.9, 0.89, 0.86))
+        g.add(MAT, V, tri, np.concatenate([UV[end, :-1], [[UV[end, 0, 0], 0]]]), smooth=80, C=(0.88 * TONE, 0.87 * TONE, 0.84 * TONE))
     for gi in gaskets:
         pts2 = np.stack([A[gi], B[gi]], 1)
         if wrap is not None: pts2 = np.concatenate([pts2, wrap(gi)])
@@ -139,17 +140,21 @@ for si, s in enumerate(SAILS):
             bundle(g, path, rb, e1, e2, seed=si * 5.1 + 2, gaskets=list(gi), wrap=wrap, nv=14, sit=np.full(n, 0.55))
         else:
             # staysail between the masts: hauled down and made up on the foot of its stay
-            Lb = min(0.24 * luff + 1.0, 4.6)
-            n = int(Lb / 0.12) | 1
-            d = np.linspace(0.0, Lb, n)
+            Lb = float(np.linalg.norm(np.array(s['furlTo']['b']) - np.array(s['furlTo']['a'])))
+            n = int(Lb / 0.09) | 1
+            d = np.linspace(0.0, Lb, n); q = d / Lb
             e2 = np.tile(unit(np.cross(np.cross(u, [0, 1, 0]), u)), (n, 1)); e1 = np.tile([0, 0, 1.0], (n, 1))
-            rb = (r0 * 1.15) * (0.60 + 0.40 * np.sin(np.pi * np.linspace(0.10, 0.95, n)) ** 0.7)
-            path = c['tack'] + u * d[:, None] - e2 * (rb * 0.55)[:, None]
+            ng = max(int(Lb / 0.62), 4); gi = np.unique(np.round(np.linspace(2, n - 3, ng)).astype(int))
+            # fat in the middle, tapering to the head and the tack, swelling between the gaskets and hanging in small bights from the stay
+            rb = (r0 * 1.62) * (0.25 + 0.75 * np.sin(np.pi * np.clip(q * 0.92 + 0.05, 0, 1)) ** 0.5) * (1 + 0.5 * (vnoise(d * 1.1, d * 0 + si, 31 + si, 2) - 0.5))
+            bay = np.zeros(n)
+            for ga, gb in zip(gi[:-1], gi[1:]): bay[ga:gb + 1] = np.sin(np.pi * np.linspace(0, 1, gb - ga + 1))
+            sagb = 0.18 * np.sin(np.pi * q) + 0.055 * bay * (0.6 + 0.8 * rng.random())
+            path = c['tack'] + u * d[:, None] - e2 * (rb * 0.75 + 0.02)[:, None] - np.array([0, 1.0, 0]) * sagb[:, None] + np.array([0, 0, 1.0]) * (0.05 * np.sin(q * 7 + si))[:, None]
             def wrap(i, rb=rb):
                 a_ = np.linspace(0, 2 * np.pi, 9)[:-1]
-                return np.stack([0.03 * np.cos(a_), rb[i] * 0.55 + 0.06 + 0.03 * np.sin(a_)], 1)
-            ng = max(int(Lb / 0.9), 3); gi = np.unique(np.round(np.linspace(2, n - 3, ng)).astype(int))
-            bundle(g, path, rb, e1, e2, seed=si * 5.1 + 2, gaskets=list(gi), wrap=wrap, nv=14)
+                return np.stack([0.03 * np.cos(a_), rb[i] * 0.75 + 0.02 + sagb[i] * 0.8 + 0.03 * np.sin(a_)], 1)
+            bundle(g, path, rb, e1, e2, seed=si * 5.1 + 2, gaskets=list(gi), wrap=wrap, nv=16, lump=0.22)
     else:
         # spanker brailed in to the gaff and the mast
         gt, gp = plan.GAFF_THROAT, plan.GAFF_PEAK; gdir = unit(gp - gt)

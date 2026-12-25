@@ -1,7 +1,7 @@
 """Stage 9a: lightmaps. cache/lm_<comp>_<seed>.npy -> OIDN -> gutter fill -> public/assets/room/lm_<comp>.webp + lightmaps.json"""
 import numpy as np, cv2, json, os, subprocess, glob, sys
 from pyoidn.denoise import denoise
-H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=os.path.normpath(H+'../../public/assets/room')+'/'; os.makedirs(O,exist_ok=True)
+H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=os.environ.get('ROOM_OUT') or os.path.normpath(H+'../../public/assets/room'); O+='/'; os.makedirs(O,exist_ok=True)
 cov=np.load(C+'uvcover.npy')>0; J={}
 def fill(a,m):                                    # push-pull hole filling from the covered texels
     L=[(a*m[...,None],m.astype(np.float32))]

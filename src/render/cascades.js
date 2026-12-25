@@ -11,7 +11,7 @@ float omega(float k){return sqrt(9.81*k+7.3e-5*k*k*k);}
 float spec(vec2 kv){float k=length(kv);if(k<1e-4)return 0.;
  float win=smoothstep(uKLo*.72,uKLo*1.18,k)*(1.-smoothstep(uKHi*.7,uKHi,k));
  float on=smoothstep(.55,4.,uWind);float us=max(.04*uWind,.02);
- float Bl=(.0022+.00042*min(uWind,22.))*on+4e-5;
+ float Bl=(.0022+.00042*min(uWind,22.))*on+4e-5;{float cap=uWind<2.?mix(2e-5,3e-4,uWind*.5):uWind<9.5?mix(3e-4,5e-3,(uWind-2.)/7.5):mix(5e-3,1.1e-2,saturate((uWind-9.5)/14.));Bl=mix(min(Bl,cap),Bl,smoothstep(2.5,5.,k));}
  float am=.01*max(0.,1.+(us<.23?1.:3.)*log(us/.23));float Bh=.42*am*exp(-.25*sq(k/370.-1.))*on;
  float c=dot(kv/k,uDir);float D=sq(1.+c)/(3.*PI);
  return win*(Bl*exp(-sq(k/260.))+Bh)/(k*k*k*k)*D;}

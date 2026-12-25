@@ -11,8 +11,9 @@ test('weather changes: calm -> storm builds over tens of seconds, storm -> calm 
   const run = T => { const h = []; let jump = 0, prev = inst(); for (let s = 1; s <= T * 60; s++) { w.step(1 / 60); const v = inst(); jump = Math.max(jump, Math.abs(v - prev)); prev = v; if (s % 300 === 0) h.push(v); } return { h, jump }; };
   const calm = measure(w, 30), H0 = inst();
   w.setSea(WEATHER.storm); const up = run(60);
-  // the commanded sea is blended in within a few seconds and then has to travel in from the windward wall
-  assert.ok(up.h[0] < 0.25 * 4.6, `5 s after the change Hs is ${up.h[0]} m`); assert.ok(up.h[3] > 0.25 * 4.6 && up.h[3] < 4.6, `after 20 s: ${up.h[3]} m`);
+  // the commanded sea is blended in within a few seconds and then has to travel in from the windward wall;
+  // what is there is raised by the wind meanwhile, and the first group of high waves may stand above the mean of the sea
+  assert.ok(up.h[0] < 0.25 * 4.6, `5 s after the change Hs is ${up.h[0]} m`); assert.ok(up.h[3] > 0.5 * 4.6 && up.h[3] < 1.35 * 4.6, `after 20 s: ${up.h[3]} m`);
   assert.ok(Math.max(...up.h.slice(6)) > 0.8 * 4.6, `after 35 - 60 s: ${up.h.slice(6)}`); assert.ok(up.jump < 0.05, `largest change of the ship-area Hs in one step ${up.jump} m`);
   run(15); w.setSea(WEATHER.calm); const down = run(20), mid = measure(w, 30), late = run(30);
   for (let i = 1; i < down.h.length; i++) assert.ok(down.h[i] < down.h[i - 1] * 1.05, `decay is monotonic: ${down.h}`);

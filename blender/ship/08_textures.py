@@ -154,7 +154,8 @@ def tex_copper():
     bronze = np.array([0.62, 0.30, 0.13]); brown = np.array([0.36, 0.175, 0.085]); pale = np.array([0.72, 0.46, 0.22])
     green = np.array([0.20, 0.36, 0.29]); dark = np.array([0.10, 0.075, 0.05])
     t0 = T[pid, 0]; t1 = T[pid, 1]; t2 = T[pid, 2]
-    base = mixc(col((h, w), brown), bronze, 0.50 + 0.18 * t0)
+    base = mixc(col((h, w), brown), bronze, 0.22 + 0.45 * t0)
+    base = base * (0.75 + 0.50 * t1)[..., None]                   # every sheet weathers in its own way
     base = mixc(base, pale, 0.12 * sstep(t1, 0.72, 1.0))
     base = mixc(base, dark, 0.10 * sstep(t2, 0.80, 1.0))
     # patina: blotches and streaks, heavier along the laps
@@ -164,12 +165,17 @@ def tex_copper():
     dedge = np.minimum(du, dv)
     lap = 1 - sstep(dedge, 1.0, 12.0)
     pat = np.clip(0.30 * blot * (0.4 + 0.6 * fine) + 0.22 * streak + 0.34 * lap * (0.35 + 0.65 * fine) + 0.30 * sstep(T[pid, 3], 0.55, 1.0) * (0.45 + 0.55 * fine), 0, 1)
-    base = mixc(base, green * (0.8 + 0.4 * fine[..., None]), 0.34 * pat)
+    girth = y / h * TILE['hull_copper'][1]                        # metres below the upper edge of the sheathing (the waterline lies at 0.4 .. 0.75)
+    splash = 1 - sstep(girth, 0.45, 0.95)
+    base = mixc(base, green * (0.8 + 0.4 * fine[..., None]), np.clip((0.34 + 0.31 * splash) * pat + 0.46 * splash * sstep(blot + 0.5 * streak, 0.15, 0.75), 0, 0.8))
+    # ragged line of dried salt left by the highest wash
+    ys_ = 0.17 + 0.05 * spec((1, w), 1.3, 47)[0] ; sl_ = np.exp(-((girth - ys_[None, :]) / (0.022 + 0.018 * fine)) ** 2) * n01(spec((h, w), 1.1, 48, lo=10), -1.0, 1.2)
+    base = mixc(base, np.array([0.50, 0.52, 0.48]), 0.55 * sl_)
     tarn = n01(spec((h, w), 1.4, 44, lo=16), -1.5, 1.5)
     base = base * (0.94 + 0.10 * tarn[..., None])
     # the lap: each plate overlaps the one below and the one abaft (u=0 edge under the next plate)
     H = 0.0010 * (1 - v) + 0.0006 * (1 - u)                       # shingle tilt
-    line = np.maximum(1 - sstep(dv * (v > 0.5) + 99 * (v <= 0.5), 0.3, 1.8), 1 - sstep(du * (u < 0.5) + 99 * (u >= 0.5), 0.3, 1.8))
+    line = np.maximum(1 - sstep(dv * (v > 0.5) + 99 * (v <= 0.5), 0.6, 5.0), 1 - sstep(du * (u < 0.5) + 99 * (u >= 0.5), 0.6, 5.0))
     base = base * (1 - 0.38 * line[..., None])
     hl = np.maximum(1 - sstep(np.abs(dv - 2.5) + 99 * (v > 0.5), 0.2, 1.6), 0) * 0.20
     base = base * (1 + hl[..., None])

@@ -1,5 +1,5 @@
 // Message protocol and real-time clock around Simulation. Platform free: post(msg, transfer), now() in ms, later(fn, ms).
-//   in : init{assets:{hydro,sails}, seed, nx, nz, weather, options} | weather{preset, instant?} | tap{x,z,strength} | tilt{ax,az}
+//   in : init{assets:{hydro,sails}, seed, nx, nz, weather, options} | weather{preset, instant?} | tap{x,z,strength,radius} | tilt{ax,az}
 //        pause{on} | timeScale{value} | advance{seconds, id} | recycle{frame} | debug{...}
 //   out: ready{table, nx, nz, sailLength, sprayStride} | frame{frame, advanceId?} | error{message}
 import { Simulation, DT } from './sim.js';
@@ -17,11 +17,11 @@ export class Host {
         this.sim = new Simulation({ hydro, sails, ...w, seed: m.seed ?? 1, nx: m.nx ?? w.water.nx, nz: m.nz ?? w.water.nz, weather: m.weather || 'breeze', settle: m.settle ?? 8, options: { remake: () => { const r = this.makeWater({ ...args, seed: args.seed + 101 * ++k }); return r.water; }, ...m.options } });
         this.post({ type: 'ready', table: this.sim.rig.table.map(e => ({ ...e })), nx: this.sim.nx, nz: this.sim.nz, sailLength: this.sim.rig.length, sprayStride: SPRAY_STRIDE, domain: this.sim.water.domain || null, mass: this.sim.ship.m }); this.emit(true); this.reanchor(); this.running = true; if (!m.manual) this.tick(); break; }
       case 'weather': s.setWeather(m.preset, !!m.instant); if (m.instant) { s.settle(m.settle ?? 8); this.anchorSim = s.t; this.reanchor(); this.emit(true); } break;
-      case 'tap': s.tap(m.x, m.z, m.strength ?? 1); break;
+      case 'tap': s.tap(m.x, m.z, m.strength ?? 1, m.radius); break;
       case 'tilt': s.tilt(m.ax || 0, m.az || 0); break;
       case 'pause': this.paused = m.on !== false; this.reanchor(); if (!this.paused && !this.ticking) this.tick(); break;
       case 'timeScale': this.scale = Math.max(0, Math.min(4, m.value)); this.reanchor(); break;
-      case 'advance': { const n = Math.max(0, Math.round(m.seconds / DT)); for (let i = 0; i < n; i++) s.step(); this.emit(true, m.id); this.reanchor(); break; }
+      case 'advance': { const n = Math.max(0, Math.round(m.seconds / DT)); for (let i = 0; i < n; i++) { if (i === n - 3) s.spray.begin(); s.step(); } this.emit(true, m.id); this.reanchor(); break; }
       case 'recycle': if (this.pool.length < 6 && m.frame.field.length) this.pool.push(m.frame); break;
     }
   }

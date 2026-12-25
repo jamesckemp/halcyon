@@ -26,6 +26,10 @@ def shell_side(sign):
     val = 0.80 + 0.10 * (n1 - 0.5) + 0.04 * (n2 - 0.5) + 0.07 * bowwash - 0.06 * (girth / 9.0)
     green = np.clip(0.75 * near * (0.45 + 0.9 * n1) + 0.25 * (n1 - 0.55), 0, 1)
     C = np.stack([val * (1 - 0.30 * green), val * (1 - 0.06 * green), val * (1 - 0.16 * green)], -1)
+    # weed along the waterline: a ragged dark green-brown band from about 0.1 m below to 0.2 m above it
+    n3 = vnoise(arc[:, None] / 0.9 + 11 * sign, y / 0.9, 13, 3); top_ = 0.12 + 0.16 * n3
+    weed = np.clip((top_ - y) / 0.10, 0, 1) * np.clip((y + 0.42) / 0.30, 0, 1) * (0.55 + 0.45 * n2)
+    C = C * (1 - weed[..., None] * np.array([0.72, 0.52, 0.55]))
     g.grid('hull_copper', P, UV, flip=(sign < 0), smooth=180, C=np.clip(C, 0, 1).reshape(-1, 3), lm_split=3, uv_rand=False)
     # topsides
     P = top * mir

@@ -96,15 +96,20 @@ the ship's acceleration, rotation and Coriolis terms enter as body forces.
   No. 1 flax canvas: 0.95 kg/m2 square sails, 0.75 fore-and-aft.
 * **Buckling**: slack threads carry nearly nothing; the change from taut to slack is spread over 0.6 % strain, which removes chatter.
 * **Shear** through cell diagonals with weave locking beyond 2 %; **bending** 2 N m (x15 when frozen, x2.2 wet).
-* **Belly** is cut in: weft 7 % and warp 6 % longer than the flat outline for square sails, 0.8 / 0.6 % for fore-and-aft sails, as a sailmaker allows slack cloth
-  and roach (Kipping 1847). The camber is a result, not an input.
+* **Belly** is cut in: weft 6.5 % and warp 4 % longer than the flat outline for square sails, 10 / 14 % for the shallow lower topsails (they clear the top and the
+  lower stays with their roach), 0.8 / 0.6 % for fore-and-aft sails, as a sailmaker allows slack cloth and roach (Kipping 1847). The camber is a result, not an input.
+  The extra weft tapers off towards the foot (70 % of it left there, 6 % on lower topsails) and the foot rope is 30x stiffer than a thread, so the foot sets as a
+  shallow arch between the clews and is not blown up into a crescent.
 * **Air pressure** on each cell: `q (3 sin a / (1 + 1.35 |sin a|))` on the velocity normal to the moving cell, plus tangential friction 0.02. This is the
   thin-aerofoil/bluff-plate blend: ~3 sin a at small incidence, ~1.28 broadside. Lift and drag follow from the shape; there is no wake solver.
   Air carried along by the cloth: 2 kg/m2.
 * **Turbulence** on the canvas: large eddies over the belly and a faster shiver at the leeches, convected at the local wind speed, amplitude proportional to q.
 * **Attachment**: square sails bent to the jackstay (fixed), clews on chain sheets of limited length to the yard below, courses to tack and sheet; staysail and jib
   luffs on their hanks; spanker on gaff and mast hoops, loose foot, clew outhaul.
-* **Masts**: the canvas is kept on the forward side of its mast (surface taken from the yard positions).
+* **Masts and yards**: the canvas is kept on the forward side of its mast and of its yard. The jackstay stands 18 deg forward of the top of the yard, so the head hangs clear.
+* **Tops, stays, shrouds**: `sails.json` lists per sail the few parts it can touch (`contacts`: capsule `a, b, r`, `side` = the free side). They act as one-sided capsules
+  while the sail is set and are let go when it is taken in.
+* **Ensign and spanker**: the ensign looks at the spanker canvas once per tick and stays to leeward of it.
 * **Headsail cut**: the jibs in `sails.json` are 2.4-3 m wide on a 22-24 m luff. A headsail narrower than 0.2 of its luff is recut on loading
   (`recutJib`): width 0.27 of the luff, nearly level foot, clew eased 17 deg to leeward; areas become about 71-86 m2. Luff, head and tack stay.
   The sheet ropes follow through their `dynamicEnd`. Properly cut sails in the file are left alone.
@@ -114,7 +119,7 @@ the ship's acceleration, rotation and Coriolis terms enter as body forces.
 
 Sheets are let go, clewlines, leechlines, and buntlines hoist clews, leeches, and foot to the yard, the canvas is gathered to the
 furled bundle. 8 s per sail; masts and yards start one after the other. At fraction 0 the entry is flagged `furled`, its cloth sleeps and
-the renderer shows the furled mesh. Jibs run down the stay with their hanks to the length of the furled bundle, the spanker is brailed up to its standing gaff and mast.
+the renderer shows the furled mesh. Jibs run down the stay with their hanks to the length of the furled bundle, whose ends are `furlTo` in `sails.json`, the spanker is brailed up to its standing gaff and mast.
 
 Groups with a fraction between 0 and 1: a ship with split topsails does not reef, she takes the upper topsails in. `topsails 0.6` therefore
 keeps the lower topsails whole and stows the upper ones, `headsails 0.5` keeps the two inner ones of four. This is what the split
@@ -128,7 +133,7 @@ resolution would fly almost straight: vortex shedding is imposed here, not resol
 
 ## 5. Spray events
 
-`spray.js`: bow and counter slams (relative entry speed > 1.4 m/s on flared sections), seas running up the side, water over the rail, seas
+`spray.js`: bow and counter slams (relative entry speed > 1.15 m/s at the bow, > 1.4 m/s at the stern, on flared sections), seas running up the side, water over the rail, seas
 running into the glass at speed. Launch velocities scale with the relative water speed. `stats.green` is the length of rail under water / LWL.
 
 ## 6. Clock and protocol
@@ -145,7 +150,8 @@ wake-up and the rest is dropped (slow motion instead of a spiral). `advance(seco
 5. No resolved airflow. Sheltering, leech shiver, and flag waves are prescribed patterns driven by the local wind.
 6. Yards are fixed to the ship (braced for the port quarter). They do not brace round when the wind direction changes, all presets blow within 10 deg of each other.
 7. Bottle tilt is limited to 0.4 m/s2 (0.04 g). The solver's wall absorbers turn a *permanent* sideways tilt into a slow current (0.13 m/s at 0.3 m/s2) that carries the ship about 2 m; brief tilts do not show it. The tank's sub-surface pressure lacks the tilt term, `coupling.js` adds it.
-8. Sails collide with their own mast, not with one another, the stays, or the shrouds.
+8. Square sails collide with their own mast and yard and with the parts listed for them in `sails.json`, not with one another. Running rigging does not collide: its leads are laid clear of the canvas
+   in `blender/ship/06_rig.py`. In a calm three clewlines touch the leech rope just above the clew.
 9. The mooring.
 
 ## 8. Measurements
@@ -170,19 +176,22 @@ Whole system with the real water solver, 4 min per weather (storm: 10 min, seeds
 | snow | 0.48 | 0.4 | 0.09 / 0.8 | 0.13 / 0.3 | 0.4 | 8.3 | 3.0 + 0.1 + 1.5 |
 | breeze | 1.49 | 2.7 | 0.53 / 4.5 | 0.60 / 1.5 | 2.3 | 8.1 | 3.1 + 0.1 + 2.5 |
 | rain | 2.03 | 3.1 | 0.92 / 5.9 | 1.03 / 2.4 | 2.6 | 7.9 | 3.7 + 0.1 + 2.6 |
-| storm | 3.5-4.1 | 6.6 | 3.8-4.3 / 18.5 | - / 8.7 | 5.5 | 5.4 | 4.8 in total |
+| storm | 4.5 | 6.6 | 3.8-4.3 / 17.7-21.4 | - / 8.7 | 5.5 | 5.4 | 4.8 in total |
 
-Hs is the running value at the end of the run in the ship's area; the offset in the four-minute runs is the surge maximum, in the storm the horizontal distance from home. "Water" includes about 0.5 ms for the coupling.
-Storm: rail under water 2-5 % of the time, 120-150 spray events/s, no numerical fault. The lowest clearance in any coupled storm (seed 21, before the last trim of the jibs) was 4.5 m;
+Hs is the running value at the end of the run (in the storm: the mean over the whole basin, 4.48-4.53 m across seeds); the offset in the four-minute runs is the surge maximum, in the storm the horizontal distance from home. "Water" includes about 0.5 ms for the coupling.
+Storm: rail under water 2-5 % of the time, about 600 spray events/s of which about 290 are spindrift, no numerical fault. The lowest clearance in the coupled storms is 4.8 m;
 on open Airy seas without the sheltering walls (Hs 4.8 m, 10 min) 3.2 m, roll 21 deg.
 Ten minutes of storm, calm, rain, snow and fog in turn with taps of strength 1-3 every 4 s and tilting: no fault, roll max 21.6 deg, clearance 5.2 m. The sails take 3-5 ms while canvas is being handled in quick succession.
 
-Canvas after 5-7 s: 99th percentile stretch 0.3-1.5 %, largest single edge 5.2 % (snow; 0.9-4.2 % elsewhere); draught of the square sails (median) calm 5, fog 8, snow 10, breeze 14.1,
-rain 13.5, storm 15.3 % of the chord; clews within 6 cm of the end of their sheets; frame-to-frame second difference 0.17 mm rms (no jitter). Flag waves run at 5.7 m/s in 9.5 m/s of wind.
+Canvas after 5-7 s: 99th percentile stretch 0.3-1.5 %, largest single edge 5.2 % (snow; 0.9-4.2 % elsewhere); draught of the square sails (median) calm 4.3, fog 5.6, snow 8.8, breeze 12.1,
+rain 11.5, storm 11.2 % of the chord; clews within 6 cm of the end of their sheets; frame-to-frame second difference 0.17 mm rms (no jitter). Flag waves run at 5.7 m/s in 9.5 m/s of wind.
+
+Contact, coupled run, seed 11, samples at 2, 5 and 8 s: no canvas in a yard in any weather (at most one grid point in a top, calm). The middle of the foot
+stands above the clews by 16-36 % of the hoist on lower topsails, 33-45 % on topgallants and royals in the breeze. The rig takes 1.4-3.0 ms per tick.
 
 Browser (Chrome, module worker): ready 2.5 s after start, 360 frames in 6.0 s for 362 displayed, time never ran backwards, 5.0 ms per step.
 
-`node --test tests/dynamics-*.test.js`: 23 tests, 37 s.
+`node --test tests/dynamics-*.test.js`: 29 tests, 37 s.
 
 ## References
 

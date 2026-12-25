@@ -16,7 +16,7 @@ export function glassDepth(x, z) { const r = rInner(x), q = r * r - z * z; retur
 
 export class Water extends HOSTank {
   constructor(opts = {}) {
-    const o = { seed: 1, beachDepth: 9, beachNu: 6, beachPower: 2, beachStart: B.X_SH0 - 12, cornerNu: 4, cornerWidth: 3, wallReflect: 0.25, filterKEta: 3.2, dnoKEta: 4, windBeta: 0.04, trim: true, trimAverage: 40, trimTime: 60, trimMax: 1.25, trimMaxSaturated: 1.12, accMax: 0.5, decayViscosity: 0.1, instantSteepness: 0.2, seicheRate: 0.025, seicheAmp: 1.5, windGrowthMax: 0.02, windGrowthGain: 0.03, windGrowthP: 0.07, shipBox: [-40, 43, -20, 20], ...opts };
+    const o = { seed: 1, beachDepth: 9, beachNu: 6, beachPower: 2, beachStart: B.X_SH0 - 12, cornerNu: 4, cornerWidth: 3, wallReflect: 0.25, filterKEta: 3.2, dnoKEta: 4, windBeta: 0.04, trim: true, trimAverage: 40, trimTime: 60, trimMax: 1.25, trimMaxSaturated: 1.12, accMax: 0.5, decayViscosity: 0.1, instantSteepness: 0.3, startLevel: 1.4, seicheRate: 0.025, seicheAmp: 1.5, windGrowthMax: 0.02, windGrowthGain: 0.03, windGrowthP: 0.07, trimLow: 0.5, stormGrowthMax: 0.12, stormGrowthP: 0.5, riseDeficit: 0.75, shipBox: [-40, 43, -20, 20], ...opts };
     super({ nx: 192, nz: 96, ...o, x0: B.X_BASE, x1: X1, z0: -33.2, z1: 33.2, depth: o.depth ?? 16 });
     this.wo = o; const { nx, nz, n, dx, dz, x0, z0 } = this;
     // ---- bathymetry of the water plane, wet mask, absorbing beach on the shoulder
@@ -33,7 +33,7 @@ export class Water extends HOSTank {
     // ---- statistics region (the ship's area)
     const [bx0, bx1, bz0, bz1] = o.shipBox, cells = [];
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + (i + 0.5) * dx, z = z0 + (j + 0.5) * dz; if (x >= bx0 && x <= bx1 && z >= bz0 && z <= bz1) cells.push(j * nx + i); }
-    this.shipCells = Int32Array.from(cells); this.m0 = 0; this.m0Fast = 0; this.m0Slow = 0; this.windGrowth = 0; this._wgI = 0; this._wgKp = 0; this.gain = null; this.gainAmp = 0;
+    this.shipCells = Int32Array.from(cells); this.m0 = 0; this.m0Fast = 0; this.m0Slow = 0; this.windGrowth = 0; this._wgBase = 0; this._wgI = 0; this._wgKp = 0; this.gain = null; this.gainAmp = 0;
     // ---- wall zones of the sea driver: the base and the two straight sides, fading out where the beach begins.
     // (The heel corners of the box outside the glass are part of the numerical tank: driven up to 0.5 - 2.5 m beyond
     // the glass, absorbing further out.)
@@ -58,9 +58,11 @@ export class Water extends HOSTank {
     instant = instant || p.instant === true; this.sea.set(p, instant);
     if (instant) { // start from the fully developed commanded sea instead of spinning up from rest
       const e = new Float64Array(this.n), q = new Float64Array(this.n); this.sea.targetState(this.t, e, q);
-      // ... a linear superposition is not a solution of the nonlinear problem: a very steep sea (kp Hs / 2 > 0.2,
-      // the storm) starts at the height of that steepness and fills up from the wavemaker within half a minute
+      // ... a linear superposition is not a solution of the nonlinear problem: a very steep sea starts at
+      // the height of the steepness instantSteepness at most. (Phases are random and the tank is 3 x 1.4 peak waves
+      // wide: a start that falls short of its height by chance is scaled up to it, by startLevel at most.)
       const st = 0.5 * this.sea.kp * this.sea.cur.Hs, fs = st > this.wo.instantSteepness ? this.wo.instantSteepness / st : 1;
+      if (this.wo.startLevel) { let v = 0; for (const c of this.shipCells) v += e[c] * e[c]; v = 4 * Math.sqrt(v / this.shipCells.length); if (v > 0) { const f = Math.min(this.wo.startLevel, Math.max(1, this.sea.cur.Hs / v)); for (let i = 0; i < this.n; i++) { e[i] *= f; q[i] *= f; } } }
       const d = this.damp; for (let i = 0; i < this.n; i++) { const f = fs / (1 + 4 * d[i]); e[i] *= f; q[i] *= f; } // nothing on the beach
       const lvl = this.eH[0]; this.setState(e, q); this.eH[0] = lvl; this.dirty = true; // the water volume stays what it was
       const m = (fs * this.sea.cur.Hs) ** 2 / 16; this.m0 = this.m0Fast = this.m0Slow = this.m0Tank = m; this.sea.gain = 1;
@@ -108,13 +110,18 @@ export class Water extends HOSTank {
     // at the wavemaker.  2. what the trim cannot give is fed along the fetch as wind input: growth rate
     // windGrowth * w(K) of the modes around the spectral peak (the form of Miles' S_in = gamma E), <= windGrowthMax.
     const Ht = sea.tgt.Hs, r = Ht > 0 ? 4 * Math.sqrt(this.m0Slow) / Ht : 0, cap = sea.alpha >= sea.o.alphaMax * 0.999 ? o.trimMaxSaturated : o.trimMax;
-    if (o.trim && sea.settled && r > 0.75 && r < 1.33) {
+    if (o.trim && sea.settled && r > o.trimLow && r < 1.33) {
       const e = -dt / o.trimTime * Math.log(r); let g = sea.gain * Math.exp(e), I = this._wgI;
       if (g > cap) { g = cap; I = Math.min(o.windGrowthMax, I + e * o.windGrowthGain); } else if (I > 0) { I = Math.max(0, I + e * o.windGrowthGain); g = sea.gain; }
       sea.gain = Math.max(1 / o.trimMax, g); this._wgI = I;
       // integral part (40 s mean) plus a proportional part on the 12 s mean, which keeps the loop from hunting
-      const r12 = 4 * Math.sqrt(this.m0) / Ht; this.windGrowth = g >= cap || I > 0 ? Math.min(o.windGrowthMax, Math.max(0, I - o.windGrowthP * Math.log(r12))) : 0;
-    } else if (!sea.settled) { const f = 1 - Math.min(1, dt / 20); sea.gain = 1 + (sea.gain - 1) * f; this._wgI *= f; this.windGrowth *= f; }
+      const r12 = 4 * Math.sqrt(this.m0) / Ht; this._wgBase = g >= cap || I > 0 ? Math.min(o.windGrowthMax, Math.max(0, I - o.windGrowthP * Math.log(r12))) : 0;
+    } else if (!sea.settled) { const f = 1 - Math.min(1, dt / 20); sea.gain = 1 + (sea.gain - 1) * f; const fw = Ht < 0.95 * sea.cur.Hs ? 1 - Math.min(1, dt / 1.5) : f; this._wgI *= fw; this._wgBase *= fw; } // the wind has dropped: no more input
+    // 3. a saturated sea (the storm) loses to breaking and to the hull more than the walls can send in, and a rising sea
+    // would have to travel in from the windward wall first: there the growth answers the height of the whole tank
+    // (2 s mean) at once, not only through the slow integral. e-folding time of the height at most 1/stormGrowthMax = 8 s
+    const sat = sea.alpha >= sea.o.alphaMax * 0.999, want = sat && sea.settled ? 1 : o.riseDeficit;
+    if (Ht > 0 && sea.cur.Hs <= Ht * 1.05) { const q = Math.min(o.stormGrowthMax, this._wgI - o.stormGrowthP * Math.log(4 * Math.sqrt(this.m0Tank) / (want * Ht))); this.windGrowth = Math.max(sat ? 0 : this._wgBase, q); } else this.windGrowth = this._wgBase;
     if (this.windGrowth > 0 && (!this.gain || Math.abs(sea.kp - this._wgKp) > 0.03 * sea.kp)) this._setGrowth();
     this.gainAmp = this.windGrowth;
     if (++this._tick % 20 === 0) { this._bakE.set(this.eH); this._bakP.set(this.pH); }
