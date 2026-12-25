@@ -28,8 +28,8 @@ export class Spray {
     const U = wind.U, gale = clamp((U - GALE0) / (GALE1 - GALE0), 0, 1); if (gale <= 0 || !water.brkActive || !water.cb) return;
     const tk = this.tokens; for (let i = 0; i < tk.length; i++) tk[i] = Math.min(3, tk[i] + PATCH_RATE / 60);
     const { nx, nz, dx, dz, x0, z0, eta, wet } = water, n = nx * nz, r = this.r, R = ship.R, w = this.w;
-    for (let i = Math.floor(r() * SCAN); i < n; i += SCAN) {
-      const a = water.brk[i]; if (!(a > 0) || wet && !wet[i]) continue; const b = Math.min(1, a * water.cb[i] / water.o.brkCsat); if (b < CREST_MIN || r() > gale) continue; // the breaking field without its limiter part (jets at the glass) if (this.count >= CREST_MAX) return;
+    for (let i = Math.floor(r() * SCAN); i < n && this.count < CREST_MAX; i += SCAN) {
+      const a = water.brk[i]; if (!(a > 0) || wet && !wet[i]) continue; const b = Math.min(1, a * water.cb[i] / water.o.brkCsat); if (b < CREST_MIN || r() > gale) continue; // the breaking field without its limiter part (jets at the glass)
       let c = i, q = i % nx, j = (i - q) / nx; for (let s = 0; s < 5; s++) { let m = c, mq = q, mj = j; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const u = q + a, v = j + b; if (u < 0 || v < 0 || u >= nx || v >= nz) continue; const k = v * nx + u; if (eta[k] > eta[m]) { m = k; mq = u; mj = v; } } if (m === c) break; c = m; q = mq; j = mj; }
       const e = eta[c]; if (e < 0.4 || wet && !wet[c]) continue; const x = x0 + (q + r()) * dx, z = z0 + (j + r()) * dz;
       const X = x - ship.pos[0], Z = z - ship.pos[2], lx = R[0] * X + R[6] * Z, lz = R[2] * X + R[8] * Z; if (Math.abs(lx) < 32 && Math.abs(lz) < 6) continue; // the hull is there

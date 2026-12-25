@@ -9,5 +9,5 @@ for q,i in zip(t,I):
     u=((X-a[0])*(c[1]-a[1])-(c[0]-a[0])*(Y-a[1]))/D; v=((b[0]-a[0])*(Y-a[1])-(X-a[0])*(b[1]-a[1]))/D; e=1e-4; m=(u>e)&(v>e)&(u+v<1-e); s=(slice(lo[1],hi[1]),slice(lo[0],hi[0])); o=m&(cnt[s]>0)
     if o.any(): per[d['n'][i]]=per.get(d['n'][i],0)+int(o.sum())
     cnt[s]+=m.astype(np.uint8)
-print('covered %.1f%%  overlapping px %d'%(100*(cnt>0).mean(),(cnt>1).sum()),per); cv2.imwrite(C+'../../../shots/room/uv.png',cv2.resize((np.clip(cnt,0,3)*85)[::-1],(1400,1400),interpolation=cv2.INTER_AREA))
+print('covered %.1f%%  overlapping px %d'%(100*(cnt>0).mean(),(cnt>1).sum()),per); cv2.imwrite(C+'uv.png',cv2.resize((np.clip(cnt,0,3)*85)[::-1],(1400,1400),interpolation=cv2.INTER_AREA))
 np.save(C+'uvcover.npy',cnt)

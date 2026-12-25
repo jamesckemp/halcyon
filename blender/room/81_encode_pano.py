@@ -2,7 +2,7 @@
 decode:  maxL = exp2(g*log2(1+PEAK))-1 ;  L = rgb*rgb*maxL     (g sampled bilinearly from the half-size gain image)"""
 import numpy as np, cv2, json, os, subprocess, sys
 from tone import load
-H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=os.path.normpath(H+'../../public/assets/room')+'/'; os.makedirs(O,exist_ok=True); J={}
+H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=(os.environ.get('ROOM_OUT') or os.path.normpath(H+'../../public/assets/room'))+'/'; os.makedirs(O,exist_ok=True); J={}
 CLAMP=dict(env_lamp=256.,env_sun=64.)                          # glass glints and the flame itself (~4900) are clipped: its highlight is an analytic light at run time
 sizes=dict(far=(4096,2048),env=(4096,2048)); Q=dict(far=88,env=86)
 def upw(g,s):                                      # what the GPU does: texel-centred bilinear, wrap in u

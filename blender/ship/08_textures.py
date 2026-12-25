@@ -238,11 +238,10 @@ def tex_iron():
     base = col(shape, (0.030, 0.030, 0.032)) * (1 + 0.25 * lowf[..., None])
     rust = sstep(spec(shape, 1.6, 63) + 0.5 * spec(shape, 0.8, 64, lo=20), 1.25, 2.4)
     rc = mixc(col(shape, (0.20, 0.075, 0.03)), np.array([0.34, 0.16, 0.06]), n01(pit))
-    base = mixc(base, rc, 0.85 * rust)
+    base = mixc(base, rc, 0.6 * rust)
     H = 0.00030 * pit + 0.0006 * rust * n01(pit) + 0.0003 * lowf
-    rough = 0.50 + 0.08 * lowf + 0.35 * rust + 0.05 * pit
-    metal = 0.55 * (1 - rust)                                    # black-painted / oiled wrought iron
-    save('iron', base, H, rough, metal, 1.0)
+    rough = np.maximum(0.80 + 0.04 * lowf + 0.12 * rust + 0.03 * pit, 0.72)      # tarred wrought iron: dull, so that rods and jackstays under a pixel wide do not glitter
+    save('iron', base, H, rough, np.zeros(shape), 1.0)
 
 def tex_brass():
     shape = (256, 256)
@@ -253,7 +252,7 @@ def tex_brass():
     vg = sstep(spec(shape, 1.5, 74), 1.8, 2.8)
     base = mixc(base, np.array([0.22, 0.36, 0.28]), 0.5 * vg)
     H = 0.00006 * scr + 0.0001 * lowf
-    save('brass', base, H, 0.24 + 0.25 * tarn + 0.3 * vg + 0.04 * scr, 1.0 - 0.5 * vg - 0.15 * tarn, 1.0)
+    save('brass', base, H, 0.36 + 0.20 * tarn + 0.3 * vg + 0.04 * scr, 1.0 - 0.5 * vg - 0.15 * tarn, 1.0)
 
 def tex_gold():
     shape = (256, 256)
@@ -265,7 +264,7 @@ def tex_gold():
     seam = np.maximum(1 - sstep(np.minimum(x % 64, 64 - x % 64), 0.2, 1.2), 1 - sstep(np.minimum(y % 64, 64 - y % 64), 0.2, 1.2))
     base = base * (1 - 0.08 * seam[..., None])
     H = 0.00008 * fine + 0.0001 * lowf
-    save('gold_leaf', base, H, 0.26 + 0.05 * lowf + 0.3 * worn, 1.0 - 0.8 * worn, 1.0)
+    save('gold_leaf', base, H, 0.40 + 0.05 * lowf + 0.25 * worn, 1.0 - 0.8 * worn, 1.0)
 
 def weave(shape, period):
     h, w = shape

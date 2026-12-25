@@ -1,4 +1,4 @@
-import { CONST, BOTTLE, ENV, LIGHTS } from './lib.js';
+import { CONST, BOTTLE, ENV, LIGHTS, GRID } from './lib.js';
 import { PBR } from './surfaces.js';
 const J = (...a) => a.join('\n');
 
@@ -67,6 +67,7 @@ void main(){if(uClip>.5&&vP.y<-.05)discard;vec3 V=normalize(vP-uCamL);vec3 N=nor
  {vec3 n=texture(tNor,vUv).xyz*2.-1.;N=perturb(N,vP,vUv,n,uNScale);}
 #endif
  if(dot(N,V)>0.)N=normalize(N-V*(dot(N,V)+.01));
+ {vec3 x=dFdx(vN),y=dFdy(vN);float v=.5*(dot(x,x)+dot(y,y));ro=pow(min(pow(ro,4.)+min(v,.6),1.),.25);} // rods and rails under a pixel wide must not sparkle
  vec3 L=shade(vP,N,Ng,V,alb,ro,me,ao,ign(gl_FragCoord.xy));
  if(uGlow>0.)L+=uLantCol*uGlow*uEmisC*(.6+.4*pow(saturate(dot(N,-V)),2.));
  o=vec4(L,1.);}`);
@@ -76,26 +77,31 @@ export const depthFrag = `void main(){}`;
 /* ropes: camera-facing ribbons with a physical radius, never thinner than ~a pixel; coverage goes to alpha */
 export const ropeVert = /* glsl */`
 in vec3 aNext;in vec4 aData;in vec4 aCol;in float aDyn;uniform vec3 uCamL;uniform float uPix;uniform vec3 uCorner[80];uniform vec3 uOrthoDir;uniform float uOrtho,uMinPx,uSway,uTimeR;
-out vec3 vP;out vec3 vN;out vec3 vT;out vec3 vB;out float vU;out float vS;out float vA;out vec3 vCol;out float vR;uniform float uMirror;
+out vec3 vP;out vec3 vN;out vec3 vT;out vec3 vB;out float vU;out float vS;out float vA;out vec3 vCol;out float vR;flat out float vE;uniform float uMirror;
 // aData: side(-1/1), radius, s (metres along), t (0..1 along)
 void main(){vec3 p=position,n=aNext;if(aDyn>-.5){int i=int(aDyn+.5);vec3 d=uCorner[i];p+=d*aData.w;n+=d*aData.w;}
  vec4 w=modelMatrix*vec4(p,1.);vec3 T=normalize((modelMatrix*vec4(n,1.)).xyz-w.xyz);
  vec3 real=w.xyz;vec3 cam=uCamL;
  vec3 v=uOrtho>.5?uOrthoDir:normalize(real-cam);float dist=uOrtho>.5?1.:distance(real,cam);
  vec3 side=normalize(cross(T,v));float px=uOrtho>.5?uPix:uPix*dist;float r=aData.y;float rr=max(r,px*uMinPx);vA=clamp(r/rr,0.,1.);
- vR=r;vec3 q=real+side*rr*aData.x;vP=q;vU=aData.x;vS=aData.z;vT=T;vB=side;vN=-normalize(cross(side,T))*sign(dot(cross(side,T),v));vCol=aCol.rgb;
+ float rd=uOrtho>.5?rr:rr+.5*px;vE=rr/px;
+ vR=r;vec3 q=real+side*rd*aData.x;vP=q;vU=aData.x*rd/rr;vS=aData.z;vT=T;vB=side;vN=-normalize(cross(side,T))*sign(dot(cross(side,T),v));vCol=aCol.rgb;
  gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);if(uMirror>.5){vP.y*=-1.;vN.y*=-1.;vB.y*=-1.;vT.y*=-1.;}}`;
-export const ropeFrag = J('in vec3 vP;in vec3 vN;in vec3 vT;in vec3 vB;in float vU;in float vS;in float vA;in vec3 vCol;in float vR;out vec4 o;uniform vec3 uCamL;', HEAD, /* glsl */`
+export const ropeFrag = J('in vec3 vP;in vec3 vN;in vec3 vT;in vec3 vB;in float vU;in float vS;in float vA;in vec3 vCol;in float vR;flat in float vE;out vec4 o;uniform vec3 uCamL;uniform sampler2D tGridA;uniform float uAir;', HEAD, GRID, /* glsl */`
 void main(){ if(uClip>.5&&vP.y<0.)discard;
- vec3 V=normalize(vP-uCamL);float z=sqrt(max(0.,1.-vU*vU));vec3 N=normalize(vN*z+vB*vU);
- float tw=sin((vS/(vR*5.)+vU*.9)*6.2832);float fade=smoothstep(.35,.95,vA)*smoothstep(4.,9.,vR*5./max(fwidth(vS),1e-6));N=normalize(N+vT*tw*.42*fade);
+ vec3 V=normalize(vP-uCamL);float uu=clamp(vU,-1.,1.),z=sqrt(max(0.,1.-uu*uu));vec3 N=normalize(vN*z+vB*uu);
+ float fade=smoothstep(.35,.95,vA)*smoothstep(4.,9.,vR*5./max(fwidth(vS),1e-6)),tw=fade>0.?sin((vS/(vR*5.)+uu*.9)*6.2832):0.;N=normalize(N+vT*tw*.42*fade);
  vec3 alb=vCol*(1.-.28*fade*(.5-.5*tw));float rnd=ign(gl_FragCoord.xy);
  // thin strands: average lighting over the cylinder
  vec3 E=uColA*(saturate(dot(N,uDirA))*.8+.12)*shadowA(vP,rnd)+uColB*(saturate(dot(N,uDirB))*.8+.12)*shadowB(vP,rnd)+ambient(vP,N)*.85;
  vec3 f=uFlashPos-vP;float fd=dot(f,f);E+=uFlashCol*.5/(fd+200.);E+=lanterns(vP,N,.6);
  if(uSnowCover>0.)alb=mix(alb,vec3(.85),uSnowCover*smoothstep(.35,.9,N.y));
- vec3 L=alb/PI*E;vec3 R=reflect(V,N);L+=envSpec(R,.55)*.02;float a=.25;L+=directSpec(N,V,uDirA,vec3(.04),a)*uColA*.5;
- float al=vA;o=vec4(L*al,al);}`);
+ vec3 L=alb/PI*E;vec3 R=reflect(V,N);L+=envSpec(R,.55)*.02;// a strand a pixel or two wide shows the mean of its highlight, not whichever sliver a pixel happens to hit
+ float kp=smoothstep(1.2,3.5,vE);L+=directSpec(normalize(mix(vN,N,kp)),V,uDirA,vec3(.04),mix(.8,.25,kp))*uColA*.5;
+ float al=vA*saturate((1.-abs(vU))*vE+.5);
+ if(uAir>.5&&uMirror<.5){vec2 oy=vec2(uCamL.y-AY,uCamL.z);float a=max(dot(V.yz,V.yz),1e-6),b=dot(oy,V.yz),t0=max((-b-sqrt(max(b*b-a*(dot(oy,oy)-RI*RI),0.)))/a,0.),dt=max(distance(vP,uCamL)-t0,0.)/8.,T=1.;vec3 S=vec3(0.);
+  for(int i=0;i<8;i++){vec4 g=gridAt(tGridA,uCamL+V*(t0+dt*(float(i)+.5)));float x=exp(-g.a*dt);S+=T*(1.-x)*g.rgb;T*=x;}L=L*T+S;}
+ o=vec4(L*al,al);}`);
 
 export const ropeShadowFrag = CONST + `in float vA;in float vS;out vec4 o;void main(){if(vA<ign(gl_FragCoord.xy+fract(vS)*31.))discard;o=vec4(1.);}`;
 export const plainShadowFrag = `out vec4 o;void main(){o=vec4(1.);}`;
@@ -113,7 +119,7 @@ void main(){ivec2 n=ivec2(aBlock.yz);int off=int(aBlock.x);vec2 g=aUv*vec2(n-1);
  if(length(tu)<1e-4)tu=vec3(0,0,1e-4)+tu;
  vec4 w=modelMatrix*vec4(p,1.);vP=w.xyz;vN=normalize(mat3(modelMatrix)*cross(tu,tv)+vec3(1e-6));vUv=aUv;vInfo=aInfo;gl_Position=projectionMatrix*viewMatrix*w;if(uMirror>.5){vP.y*=-1.;vN.y*=-1.;}}`;
 export const sailFrag = J('in vec3 vP;in vec3 vN;in vec2 vUv;in vec4 vInfo;in vec2 vSize;out vec4 o;uniform vec3 uCamL;uniform sampler2D tCanvas;', HEAD, /* glsl */`
-// vInfo: cloths, reef bands, type(0 square,1 stay,2 gaff,3 flag), seed
+// vInfo: cloths, reef band as a share of the hoist, type(0 square,1 stay,2 gaff,3 flag), seed
 void main(){
  if(uClip>.5&&vP.y<0.)discard;
  vec3 V=normalize(vP-uCamL);vec3 N=normalize(vN);if(dot(N,V)>0.)N=-N;float rnd=ign(gl_FragCoord.xy);
@@ -124,8 +130,8 @@ void main(){
   float seam=(1.-smoothstep(.035,.035+fw,d))*smoothstep(.5,.25,fwidth(cl));tr*=1.-.42*seam;alb*=1.-.10*seam;alb*=.94+.10*hash12(vec2(ci,vInfo.w*7.));sl.x+=(1.-smoothstep(.0,.09,d))*sign(cf-.5)*.12;
   float ed=min(min(vUv.x,1.-vUv.x)*vSize.x,min(vUv.y,1.-vUv.y)*vSize.y);float fe=fwidth(ed)+.002;
   float hem=1.-smoothstep(.22,.22+fe,ed);tr*=1.-.55*hem;alb*=1.-.07*hem;float bolt=1.-smoothstep(.05,.05+fe,ed);alb=mix(alb,vec3(.34,.26,.17),bolt*.8);tr*=1.-bolt;
-  for(float b=1.;b<=vInfo.y;b+=1.){float yb=abs((1.-vUv.y)*0.+vUv.y-b*.115)*vSize.y;float fb=fwidth(vUv.y)*vSize.y+.002;float band=1.-smoothstep(.16,.16+fb,yb);tr*=1.-.45*band;alb*=1.-.06*band;
-   float px=abs(fract(cl*2.)-.5)/2.*w;float pt=(1.-smoothstep(.018,.018+fw,px))*step(vUv.y,b*.115+.55/vSize.y)*step(b*.115-.5/vSize.y,vUv.y);alb=mix(alb,vec3(.42,.33,.22),pt*.75);}
+  if(vInfo.y>0.){float ry=(vUv.y-vInfo.y)*vSize.y,yb=abs(ry),fb=fwidth(vUv.y)*vSize.y+.002;float band=1.-smoothstep(.16,.16+fb,yb);tr*=1.-.45*band;alb*=1.-.06*band;
+   vec2 rh=hash22(vec2(floor(cl*2.),vInfo.w*13.));float px=abs((fract(cl*2.)-.5)/2.*w-(rh.y-.5)*.28*ry);float pt=(1.-smoothstep(.010,.010+fw,px))*step(yb,.35+.15*rh.x)*min(1.,.03/fw);alb=mix(alb,vec3(.42,.33,.22),pt*(.6+.2*rh.x));}
   vec2 cn=vec2(min(vUv.x,1.-vUv.x)*vSize.x,(1.-vUv.y)*vSize.y);float pat_=1.-smoothstep(1.35,1.35+fe,cn.x+cn.y);tr*=1.-.4*pat_;alb*=1.-.05*pat_;
   vec4 cv=texture(tCanvas,m*.55);vec4 c2=texture(tCanvas,m*.045+vInfo.w);alb*=.86+.28*cv.r;alb*=.80+.36*c2.g;alb=mix(alb,alb*vec3(.86,.80,.70),smoothstep(.55,.95,c2.b)*.6);sl+=(cv.ba-.5)*.22+(c2.ba-.5)*.16;
  }else if(vInfo.z<3.5){ // red ensign with canton
@@ -139,7 +145,7 @@ void main(){
  vec3 af=ambient(vP,N),ab=ambient(vP,-N);E+=af*alb*(1.-tr)*.9+ab*tint*tr*.9;E+=waterBounce(vP,vec3(N.x,-.35,N.z),1.)*alb;
  vec3 f=uFlashPos-vP;float fd=dot(f,f);E+=uFlashCol*alb*(.35+.65*abs(dot(N,f))/sqrt(fd))/(fd+200.);E+=lanterns(vP,N,.5)*alb;
  vec3 L=E/PI;L+=directSpec(N,V,uDirA,vec3(.03),.45)*uColA*sa*(.3+wet);
- if(uSnowCover>0.)L=mix(L,vec3(.8)*(uColA*sa*.3+ambient(vP,vec3(0,1,0)))/PI,uSnowCover*max(smoothstep(.5,.9,N.y)*.8,vInfo.z<.5?smoothstep(.45,.0,vUv.y*vSize.y+.25*vnoise(vP*2.3))*.9:0.));
+ if(uSnowCover>0.)L=mix(L,vec3(.88)*(uColA*sa*.3+uColB*sb*1.1+ambient(vP,vec3(0,1,0)))/PI,uSnowCover*max(smoothstep(.5,.9,N.y)*.4,vInfo.z<.5?(1.-smoothstep(.8,1.3,vUv.y*vSize.y+1.1*vnoise(vP*1.1)))*.95:0.));
  o=vec4(L,1.);}`);
 
 /* ---------- the room ---------- */
@@ -180,7 +186,7 @@ void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=norm
  vec4 r=texture(tOrm,vUv);ro*=r.g;me*=r.b;
 #endif
 #ifdef NMAP
- {vec3 n=texture(tNor,vUv).xyz*2.-1.;N=perturb(N,vP,vUv,n,uNScale);}
+ {vec3 n=texture(tNor,vUv).xyz*2.-1.;n.z=max(n.z,.4);N=perturb(N,vP,vUv,n,uNScale);}
 #endif
  if(dot(N,V)>0.)N=normalize(N-V*(dot(N,V)+.01));
  vec3 lw=texture(tLmW,vUv1).rgb,ls=texture(tLmS,vUv1).rgb,ll=texture(tLmL,vUv1).rgb;lw*=lw*uLmM.x;ls*=ls*uLmM.y;ll*=ll*uLmM.z;vec3 li=texture(tLmI,vUv1).rgb;li=min(li*li*uLmM.w,ls);vec3 ld=ls-li;
@@ -189,6 +195,10 @@ void main(){vec3 V=uOrthoView>.5?vec3(0.,-1.,0.):normalize(vP-uCamL);vec3 N=norm
  // normal-map relief from the dominant lights
  float ra=clamp(saturate(dot(N,uDirA)+.15)/max(saturate(dot(Ng,uDirA)+.15),.08),.3,1.8);E*=mix(1.,ra,.75);
  vec3 f=uFlashPos-vP;float fd=dot(f,f);E+=uFlashTint*saturate(dot(N,f)/sqrt(fd))/(fd+400.)/PI;
+ 
+#ifdef SPECAA
+ {vec3 q0=dFdx(N),q1=dFdy(N);ro=sqrt(ro*ro+min(.18,2.*(dot(q0,q0)+dot(q1,q1))));}
+#endif
  vec3 F0=mix(vec3(.04),alb,me);float a=max(ro*ro,.01);vec3 L=alb*(1.-me)*E;
  float nv=max(dot(N,-V),1e-3);vec2 ab=envBRDF(nv,ro);float oc=saturate(luma(lw*uWinC+ls*uSunC+ll*uLampC)/max(luma(irradiance(Ng))/PI*.8,1e-3));
  vec3 R=reflect(V,N);

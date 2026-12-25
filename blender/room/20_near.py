@@ -86,17 +86,17 @@ def stand():
     # right outer profile going down from the horn tip: rounded tip, ogee, square foot; then shaped apron underneath
     right=[(zo+.0006,ytop+.0007),(zo+.0017,ytop+.0010),(zo+.0029,ytop+.0006),(zo+.0036,ytop-.0004),(zo+.0037,ytop-.0020)]
     B=lambda p0,p1,p2,p3,n:[tuple((1-t)**3*np.array(p0)+3*(1-t)**2*t*np.array(p1)+3*(1-t)*t*t*np.array(p2)+t**3*np.array(p3)) for t in np.linspace(0,1,n)[1:]]
-    q=right[-1]; right+=B(q,(q[0]-.0004,q[1]-.0060),(q[0]+.0052,q[1]-.0060),(.0405,y0+.0052),22)+[(.0412,y0+.0050),(.0412,y0)]
+    q=right[-1]; right+=B(q,(q[0]-.0004,q[1]-.0060),(q[0]+.0052,q[1]-.0060),(.0398,y0+.0062),18)+[(.0412,y0+.0048),(.0412,y0)]      # nothing on the stand may be thinner than about .4 u: at the default distance 1 u is 5 px and thin glossy steps break into dashes
     under=[(.0265,y0)]+B((.0265,y0),(.0235,y0+.0002),(.0225,y0+.0024),(.0165,y0+.0024),8)+[(-.0165,y0+.0024)]+B((-.0165,y0+.0024),(-.0225,y0+.0024),(-.0235,y0+.0002),(-.0265,y0),8)
     left=[(-a,b) for a,b in right[::-1]]
     outline=arc+right+under+left; 
     for k,x in enumerate((-45,42)):
-        o=extrude_poly('sup',outline,th,M_stand,'YZ',.0007,3); boxuv(o,(.12,.06),'Y',(.13+.31*k,.2+.23*k),1.7); o.location=(x*U,0,0); ob.append(o)
+        o=extrude_poly('sup',outline,th,M_stand,'YZ',.0009,4); boxuv(o,(.12,.06),'Y',(.13+.31*k,.2+.23*k),1.7); o.location=(x*U,0,0); ob.append(o)
         for s in (1,-1):                                               # turned bun feet
             h=y0-SZ+.0002; prof=[(0,0),(.0030,0),(.0042,.0004),(.0047,.0012),(.0044,.0020),(.0034,h-.0004),(.0032,h)]; f=lathe('foot',prof,40,M_stand,.06,loc=(x*U,s*.0345,SZ)); ob.append(f)
     felt=[]
     for x in (-45,42):
-        n=40; V=[];F=[];UV=[]; w=6.2*U; a2=a1-.02; R0=37.83*U
+        n=40; V=[];F=[];UV=[]; w=5.3*U; a2=a1-.02; R0=37.83*U
         cs=[(-w/2,RF+.00005),(-w/2,R0+.0002),(-w/2+.0002,R0),(w/2-.0002,R0),(w/2,R0+.0002),(w/2,RF+.00005)]
         for i in range(n+1):
             a=-a2+2*a2*i/n; V+=[(x*U+cx,r*math.sin(a),AY-r*math.cos(a)) for cx,r in cs]
@@ -104,44 +104,56 @@ def stand():
             for j in range(5): F.append((i*6+j,i*6+j+1,(i+1)*6+j+1,(i+1)*6+j)); UV+=[(j*.08,i*.08),(j*.08+.08,i*.08),(j*.08+.08,i*.08+.08),(j*.08,i*.08+.08)]
         for i in (0,n): F.append(tuple(i*6+j for j in (range(6) if i==0 else range(5,-1,-1)))); UV+=[(0,0)]*6
         felt.append(mesh('felt',V,F,UV,M_felt))
-    # rails with scratch-beads, through-tenoned into the supports
+    # rails, through-tenoned into the supports. The top is a flat falling outwards by 9.6 deg from a sharp inner edge: in the default view it mirrors one row of window panes as an even
+    # band (a rounded top squeezes the glazing bars into dashes). The back rail sits higher, so no sliver of it shows under the bottle
     for s in (1,-1):
-        z0,z1=-30.6*U,-20.8*U; yc=s*28.0*U; hw=2.15*U; e=.0009
-        prof=[(yc-hw,z0),(yc+hw,z0),(yc+hw,z1-.0014),(yc+hw-.0004,z1-.0012),(yc+hw-.0002,z1-.0006),(yc+hw-.0007,z1),(yc-hw+.0007,z1),(yc-hw+.0002,z1-.0006),(yc-hw+.0004,z1-.0012),(yc-hw,z1-.0014)]
-        o=extrude_poly('rail',prof,(42+45+7.0)*U+.0014,M_stand,'YZ',.0002,2); boxuv(o,(.12,.06),'X',(.05+s*.21,.47+.3*s),1.7); o.location=(-1.5*U,0,0); ob.append(o)
-    # engraved brass plate
-    pw,ph,pt=50*U,8.6*U,.00085; c=.0011; hx,hz=pw/2,ph/2; pts=[]
-    for sx,sz in ((1,1),(-1,1),(-1,-1),(1,-1)):                        # scooped (concave) corners
-        A=[(sx*(hx-c+c*0),sz*(hz)),] ; arcp=[(sx*(hx-c*math.sin(t)),sz*(hz-c*math.cos(t))) for t in np.linspace(pi/2,0,6)]
-        arcp=[(sx*hx-sx*c*math.cos(t),sz*hz-sz*c*math.sin(t)) for t in np.linspace(0,pi/2,6)]                     # around the corner point
-        if sx*sz<0: arcp=arcp
-        else: arcp=arcp[::-1]
-        pts+=[(-a,b) for a,b in arcp][::1] if False else arcp
-    cx=sum(p[0] for p in pts)/len(pts); pts=sorted(set((round(a,7),round(b,7)) for a,b in pts),key=lambda p:math.atan2(p[1]/ph,p[0]/pw))
-    plate=extrude_poly('plate',pts,pt,M_brass,'XZ'); plate.data.materials.append(M_black)
-    fc=bpy.data.curves.new('txt','FONT'); fc.font=bpy.data.fonts.load('/System/Library/Fonts/Supplemental/BigCaslon.ttf'); fc.body='HALCYON'; fc.align_x='CENTER'; fc.align_y='CENTER'; fc.size=.0098; fc.space_character=1.30; fc.extrude=.0006; fc.resolution_u=6
-    t=bpy.data.objects.new('txt',fc); S.collection.objects.link(t); bpy.context.view_layer.update(); tm=bpy.data.meshes.new_from_object(t.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(t); cut=bpy.data.objects.new('cut',tm); S.collection.objects.link(cut)
-    bm=bmesh.new(); bm.from_mesh(tm); bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-6); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.to_mesh(tm); bm.free(); a,b=bounds(cut); tm.transform(Matrix.Translation((-(a[0]+b[0])/2,-(a[1]+b[1])/2,0))); print('cap height mm',(b[1]-a[1])*1000,'width',(b[0]-a[0])*1000); tm.materials.clear(); tm.materials.append(M_brass); tm.materials.append(M_black)
-    d=.00024
-    tm.transform(Matrix.Rotation(pi/2,4,'X')); tm.transform(Matrix.Translation((0,-pt/2-.0006+d,0)))        # text faces -Y; bottom of the cut lies d below the face
-    # groove frame
-    def frame(ix,w):
-        x1,z1=hx-ix,hz-ix; q=[(-x1,-z1),(x1,-z1),(x1,z1),(-x1,z1)]; qi=[(-x1+w,-z1+w),(x1-w,-z1+w),(x1-w,z1-w),(-x1+w,z1-w)]; V=[(a,-pt/2-.0004,b) for a,b in q+qi]+[(a,-pt/2+.00014,b) for a,b in q+qi]; F=[]
-        for i in range(4): j=(i+1)%4; F+=[(i,j,j+4,i+4),(i+8,i+12,j+12,j+8),(i,i+8,j+8,j),(i+4,j+4,j+12,i+12)]
-        o=mesh('fr',V,F,None,mats=[M_brass,M_black],smooth=False); return o
-    fr=frame(.00085,.00016); 
-    for cu in (cut,fr):
-        bm=bmesh.new(); bm.from_mesh(cu.data); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.to_mesh(cu.data); bm.free()
-        m=plate.modifiers.new('x','BOOLEAN'); m.object=cu; m.operation='DIFFERENCE'; m.solver='EXACT'; 
-        try: m.material_mode='INDEX'
-        except Exception: pass
-        apply_mods(plate)
-    for p in plate.data.polygons:                                         # floor of the engraving is filled with black wax
-        y=p.center.y; p.material_index=1 if (p.normal.y<-.9 and y>-pt/2+.00004 and y<pt/2-.0002) else 0
-    bpy.data.objects.remove(cut); bpy.data.objects.remove(fr); boxuv(plate,(.09,.09),'X',(.1,.3)); plate.location=(-1.5*U,-(28.0+2.15)*U-pt/2,-25.9*U)
+        z0,z1=(-30.6 if s<0 else -29.5)*U,-20.8*U; yi=s*25.85*U; w=4.3*U; r=.7*U; rb=.0008; th=math.radians(9.6); d=(w-r*(1-math.sin(th)))*math.tan(th); zc=z1-d-r*math.cos(th)
+        prof=[(yi,z1)]+[(yi+s*(w-r+r*math.sin(t)),zc+r*math.cos(t)) for t in np.linspace(th,pi/2,9)]+[(yi+s*(w-rb+rb*math.cos(t)),z0+rb-rb*math.sin(t)) for t in np.linspace(0,pi/2,6)]+[(yi,z0)]
+        o=extrude_poly('rail',prof,(42+45+7.0)*U+.0014,M_stand,'YZ'); o.data.polygons.foreach_set('use_smooth',[True]*len(o.data.polygons)); smooth_angle(o,35); m=o.modifiers.new('w','WEIGHTED_NORMAL'); m.keep_sharp=True; apply_mods(o)
+        boxuv(o,(.12,.06),'X',(.05+s*.21,.47+.3*s),1.7); o.location=(-1.5*U,0,0); ob.append(o)
+    # engraved brass plate: scooped corners, .5 u bevel all round, black wax rubbed flush into the cuts (cut walls and rims under a pixel wide glint as dashes)
+    pw,ph,pt=50*U,8.2*U,.00085; c=.0011; hx,hz=pw/2,ph/2; bv=.00056; nc=7
+    def rim(b,y):
+        g=math.asin(b/(c+b)); return [(sx*(hx-(c+b)*math.cos(t)),y,sz*(hz-(c+b)*math.sin(t))) for sx,sz in ((1,1),(-1,1),(-1,-1),(1,-1)) for t in np.linspace(g,pi/2-g,nc)[::-1 if sx*sz>0 else 1]]
+    R=[rim(0,pt/2),rim(0,-pt/2+bv),rim(bv,-pt/2)]; m_=len(R[0])
+    fc=bpy.data.curves.new('txt','FONT'); fc.font=bpy.data.fonts.load('/System/Library/Fonts/Supplemental/BigCaslon.ttf'); fc.body='HALCYON'; fc.align_x='CENTER'; fc.align_y='CENTER'; fc.size=.0098; fc.space_character=1.30; fc.resolution_u=6
+    t=bpy.data.objects.new('txt',fc); S.collection.objects.link(t); bpy.context.view_layer.update(); tm=bpy.data.meshes.new_from_object(t.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(t)
+    bm=bmesh.new(); bm.from_mesh(tm); bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-6); nx={}                                  # outline loops of the letters
+    for e in bm.edges:
+        if len(e.link_faces)==1: a_,b_=e.verts; nx.setdefault(a_,[]).append(b_); nx.setdefault(b_,[]).append(a_)
+    loops=[]; seen=set()
+    for v in nx:
+        if v in seen: continue
+        l=[v]; seen.add(v)
+        while True:
+            n=[q for q in nx[l[-1]] if q not in seen]
+            if not n: break
+            l.append(n[0]); seen.add(n[0])
+        loops.append([(q.co.x,q.co.y) for q in l])
+    bm.free(); A_=np.array([p for l in loops for p in l]); mid=(A_.min(0)+A_.max(0))/2; loops=[[tuple(np.array(p)-mid) for p in l] for l in loops]; print('letters: loops',len(loops),'size mm',(A_.max(0)-A_.min(0))*1000)
+    def thin(l,h):                                               # drop points that lie on the line of their neighbours: they only make slivers, whose stretched UVs spark
+        l=list(l)
+        while len(l)>4:
+            d=[abs((p[0]-o[0])*(n[1]-o[1])-(p[1]-o[1])*(n[0]-o[0]))/max(math.hypot(n[0]-o[0],n[1]-o[1]),1e-9) for o,p,n in ((l[i-1],l[i],l[(i+1)%len(l)]) for i in range(len(l)))]; k=int(np.argmin(d))
+            if d[k]>h: break
+            l.pop(k)
+        return l
+    loops=[thin(l,.006*U) for l in loops]
+    loops+=[[(x,z) for x,_,z in rim(bv+q,0)] for q in (.0005,.00092)]                                                    # border line, parallel to the rim
+    def inside(p,l): return sum((a[1]>p[1])!=(b[1]>p[1]) and p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0] for a,b in zip(l,l[1:]+l[:1]))%2
+    P2=[(x,z) for x,_,z in R[2]]; E2=[(i,(i+1)%m_) for i in range(m_)]
+    for l in loops: k=len(P2); P2+=l; E2+=[(k+i,k+(i+1)%len(l)) for i in range(len(l))]
+    Q=np.array(P2); P2+=[(x,z) for x in np.arange(-hx+.0021,hx-.002,.0014) for z in np.arange(-hz+.0021,hz-.002,.0010) if np.hypot(Q[:,0]-x,Q[:,1]-z).min()>.0005]
+    from mathutils.geometry import delaunay_2d_cdt
+    vo,_,fo,ov,_,_=delaunay_2d_cdt([Vector(p) for p in P2],E2,[],0,1e-8); assert len(vo)==len(P2) and all(ov[i]==[i] for i in range(len(vo))),(len(vo),len(P2))
+    tri=[f for f in fo if inside(sum((vo[i] for i in f),Vector((0,0)))/3,P2[:m_])]; wax=[sum(inside(sum((vo[i] for i in f),Vector((0,0)))/3,l) for l in loops)%2 for f in tri]
+    side=[(k*m_+i,k*m_+(i+1)%m_,(k+1)*m_+(i+1)%m_,(k+1)*m_+i) for k in (0,1) for i in range(m_)]
+    plate=mesh('plate',R[0]+R[1]+[(v.x,-pt/2,v.y) for v in vo],[tuple(range(m_))]+side+[tuple(i+2*m_ for i in f) for f in tri],None,mats=[M_brass,M_black],midx=[0]*(1+len(side))+wax,smooth=False)
+    bm=bmesh.new(); bm.from_mesh(plate.data); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); q=sorted(2*f.calc_area()/max(e.calc_length() for e in f.edges)/U for f in bm.faces if len(f.verts)==3); print('plate: open edges',sum(len(e.link_faces)!=2 for e in bm.edges),'wax mm2 %.1f'%(sum(f.calc_area() for f in bm.faces if f.material_index==1)*1e6),'face triangles',len(q),'thinnest u',[round(x,4) for x in q[:5]]); bm.to_mesh(plate.data); bm.free()
+    boxuv(plate,(.09,.09),'X',(.1,.3)); plate.location=(-1.5*U,-(28.0+2.15)*U-pt/2,-26.1*U)
     scr=[]
     for sx in (1,-1):
-        o=lathe('screw',[(0,.00042),(.0004,.0004),(.0008,.00027),(.00098,.0),(.00098,-.0003)][::-1],20,M_brass,.09,axis='Y'); o.data.transform(Matrix.Rotation(pi,4,'Z')); o.location=(-1.5*U+sx*(hx-.0026),-(28.0+2.15)*U-pt-.00001,-25.9*U); scr.append(o)
+        o=lathe('screw',[(0,.00042),(.0004,.0004),(.0008,.00027),(.00098,.0),(.00098,-.0003)][::-1],20,M_brass,.09,axis='Y'); o.data.transform(Matrix.Rotation(pi,4,'Z')); o.location=(-1.5*U+sx*(hx-.0034),-(28.0+2.15)*U-pt-.00001,-26.1*U); scr.append(o)
     return join('stand',ob+felt+[plate]+scr)
 stand_o=stand()
 # ------------------------------------------------------------------ cork + wax, neck cord
@@ -322,7 +334,7 @@ def magnifier(x,y,rot):
 mag_o=magnifier(.470,.165,math.radians(38)); 
 bpy.context.view_layer.update(); a,b=bounds(mag_o); mag_o.data.transform(Matrix.Translation((0,0,DT-a[2]+.00003)))
 # ------------------------------------------------------------------ Poly Haven props
-cmp_o=import_ph('seadogs_compass','compass'); place(cmp_o,(.160,.185,DT+.00002),(0,0,math.radians(-24)))
+cmp_o=import_ph('seadogs_compass','compass'); place(cmp_o,(.220,.185,DT+.00002),(0,0,math.radians(-24)))
 wat=import_ph('vintage_pocket_watch','pocket_watch',lambda o:True); place(wat,(0,0,0),(-pi/2,0,0)); a,b=bounds(wat); place(wat,(0,0,-a[2]),(0,0,math.radians(-52))); place(wat,(-.168,.108,CZ(-.168,.108)+.00004))
 def chain(pts,z):
     n=len(pts); P_=np.array(pts); d=np.concatenate([[0],np.cumsum(np.linalg.norm(np.diff(P_,axis=0),axis=1))]); st=.0043; ob=[]; V=[];F=[]; k=0

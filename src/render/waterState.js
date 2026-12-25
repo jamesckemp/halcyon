@@ -30,7 +30,9 @@ void main(){vec2 xz=WDOM.xy+vUv*WDOM.zw;vec4 h=textureLod(tH,vUv,0.);vec2 v=text
  float sp=length(uWindV);float face=sp>.1?-dot(textureLod(tH,vUv,3.5).yz,uWindV/sp):0.;float src=max(h.w,smoothstep(.185,.30,face)*smoothstep(-.2,.35,h.x)*smoothstep(5.,10.,sp)*.9);float d=sdHull(vec3(xz.x,h.x,xz.y));
  float hull=smoothstep(.9,.0,abs(d-.1))*saturate(length(v)*.55-.18+uShipSpeed*.25)*.8;
  float r=RI_wall(xz);
- float fresh=max(p.x*exp(-uDt*1.25),saturate(src*1.4));fresh=max(fresh,hull*uWhite);
+ // a crest does not break all along its length at once
+ vec2 wd=uWindV/max(sp,.1);float tear=smoothstep(.40,.60,.55*vnoise2(vec2(dot(xz,wd)/.7,dot(xz,vec2(-wd.y,wd.x))/2.4))+.45*vnoise2(xz/.5+7.));
+ float fresh=max(p.x*exp(-uDt*1.25),saturate(src*1.4*tear));fresh=max(fresh,hull*uWhite);
  float aged=p.y*exp(-uDt*.16)+uDt*(p.x*.55);float bub=p.z*exp(-uDt)+uDt*1.6*(saturate(h.w*1.4)+.3*hull*uWhite);
  fresh=max(fresh,saturate(r)*uWhite*saturate(length(v)*.6-.45)*.7);
  o=vec4(saturate(fresh),saturate(aged),min(bub,.8),0.)*(1.-uReset);}`).replace('void main(){', 'float RI_wall(vec2 xz){float r=RI;float t=clamp((xz.x-SH0)/(SH1-SH0),0.,1.);r+=(RN-RI)*t*t*t*(t*(t*6.-15.)+10.);float w=sqrt(max(r*r-AY*AY,0.));return smoothstep(1.6,.2,w-abs(xz.y));}\nvoid main(){');

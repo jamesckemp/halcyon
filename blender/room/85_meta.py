@@ -1,6 +1,6 @@
 """Stage 9c: lightmaps.json, panos.json, room.json (run after 70/80/81)."""
 import json,os,re
-H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=os.path.normpath(H+'../../public/assets/room')+'/'; L=json.load(open(C+'lm_enc.json')); P=json.load(open(C+'pano_enc.json')); M=json.load(open(C+'meta.json')); K=json.load(open(C+'calib.json')); w=lambda n,d:open(O+n,'w').write(json.dumps(d,indent=1))
+H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=(os.environ.get('ROOM_OUT') or os.path.normpath(H+'../../public/assets/room'))+'/'; L=json.load(open(C+'lm_enc.json')); P=json.load(open(C+'pano_enc.json')); M=json.load(open(C+'meta.json')); K=json.load(open(C+'calib.json')); w=lambda n,d:open(O+n,'w').write(json.dumps(d,indent=1))
 w('lightmaps.json',dict(
  decode='E_over_pi = rgb*rgb*M   (linear; outgoing diffuse radiance = baseColor*(1-metalness)*E_over_pi)', uv='TEXCOORD_1 (three.js attribute "uv1"), one shared 4096 atlas for every node', orientation='row 0 of the image is v = 0 (glTF convention): three.js texture.flipY = false', colorSpace='data, NOT sRGB (NoColorSpace)', wrap='clamp', gutter='at least 6 px exact dilation, remaining gaps push-pull filled; mipmaps are safe down to about level 3',
  maps={k:L[k] for k in ('window','sun','lamp')}, sunIndirect=dict(L['sunind'],note='bounce light only of the sun map, same UVs, 1024 px. direct = lm_sun - lm_sunind: shadow or caustic terms should only touch the direct part'),

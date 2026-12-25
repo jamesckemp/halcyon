@@ -5,13 +5,14 @@
 <title>Halcyon, a ship in a bottle</title>
 <meta name="claude:search" content="A photorealistic 3D ship in a bottle on a sea captain's desk. A three-masted clipper floats on a simulated miniature sea; choose the weather (calm, trade wind, fog, rain, tempest, snow) and the waves, sails, light and sound respond. Drag to look round, scroll to lean in, tap the glass. An interactive WebGL scene, diorama or desk ornament.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0806'/%3E%3Cpath d='M15 6v15M8 19c1-5 3-9 6-12v12zM16 8c4 2 6 6 7 11h-7z' fill='%23f0e4cc' stroke='%23f0e4cc'/%3E%3Cpath d='M6 21h20l-3 5H9z' fill='%23d9a94e'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>
 <canvas id="gl" tabindex="0" aria-label="A clipper ship afloat in a glass bottle on a desk. Drag to look around, scroll to move closer, click the glass to tap it. Arrow keys look around, plus and minus zoom, Enter taps the glass, 1 to 6 choose the weather, H holds still, M toggles sound."></canvas>
 <div id="veil"><p id="loadname">Halcyon</p><p id="loadmsg" role="status">Unpacking the ship</p><div id="bar"><i></i></div></div>
 <div id="ui" inert>
-  <header><h1>Halcyon</h1><p id="log"></p></header>
+  <header><h1>Halcyon</h1><p id="log"></p><p id="news" role="status"></p></header>
   <nav id="tools" aria-label="View and sound">
     <div id="views" role="group" aria-label="Where to look"></div>
     <button id="sound" aria-pressed="false" aria-keyshortcuts="m" title="Sound (M)">Sound</button>

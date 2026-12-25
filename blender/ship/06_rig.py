@@ -274,9 +274,9 @@ for m in MASTS:
     r_lt = (m.top + 0.30) - (Y['course'].y + 0.45)
     square_sail(Y['lower_topsail'], Y['course'], 'topsails', roach=round(r_lt, 2), nu=24, nv=12)
     square_sail(Y['upper_topsail'], Y['lower_topsail'], 'topsails', roach=0.45 * k, reefs=(0.22,), nu=24, nv=14)
-    r_tg = (m.hounds + (0.80 if m is FORE else 0.55)) - (Y['upper_topsail'].y + 0.4)
+    r_tg = (m.hounds + (0.60 if m is FORE else 0.25)) - (Y['upper_topsail'].y + 0.4)
     square_sail(Y['topgallant'], Y['upper_topsail'], 'topgallants', roach=round(r_tg, 2), nu=20, nv=12)
-    r_ro = (m.tg + 0.50) - (Y['topgallant'].y + 0.35)
+    r_ro = (m.tg + (0.28 if m is MIZ else 0.20)) - (Y['topgallant'].y + 0.35)
     square_sail(Y['royal'], Y['topgallant'], 'royals', roach=round(max(r_ro, 0.3), 2), nu=16, nv=10)
 
 def stowed(sid, group, tack, head, clew):

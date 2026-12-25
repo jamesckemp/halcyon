@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Pass, rt, U, material, uIgn, DEFS } from './gl.js';
-import { waterVert, waterFrag, seaBodyFrag, ringFrag, beadFrag, glassVert, glassFrag, photonVert, photonFrag } from '../shaders/surfaces.js';
+import { waterVert, waterFrag, seaBodyFrag, ringFrag, beadFrag, glassVert, glassFrag, photonVert, photonFrag, airFrag } from '../shaders/surfaces.js';
 import { shipVert, shipFrag, ropeVert, ropeFrag, sailVert, sailFrag, ropeShadowFrag, plainShadowFrag, farFrag, roomVert, roomFrag } from '../shaders/objects.js';
 import { Environment, standInComponents } from './environment.js';
 import { WaterState } from './waterState.js';
@@ -29,7 +29,7 @@ export class Engine {
       uDeskRect: U(V4(-560, -340, 560, 400)), uAmbTop: U(V3(.3, .35, .4)), uAmbSide: U(V3(.1, .12, .12)), uRes: U(V2()), uPix: U(.001),
       uCloud: U(0), uCloudCol: U(V3()), uWetness: U(0), uSnowCover: U(0), uLant: U(Array.from({ length: 6 }, () => V4(0, -999, 0, 0))), uLantT: U(Array.from({ length: 6 }, () => V3(1, .68, .34))), uLantCol: U(V3()), uMirror: U(0), uClip: U(0),
       tC2: U(null), uL2: U(5.3), tRefl: U(null), tFoamTex: U(null), tVelF: U(null), tRing: U(null), tBody: U(null), tBead: U(null), uRain: U(0), uWindS: U(0), uWindV: U(V2()), uGustOff: U(V2()), uBub: U(.25),
-      tInt: U(null), tIntD: U(null), tVol: U(null), tHz: U(null), tDust: U(null), tWob: U(null), uWet: U(0), uFrost: U(0), uGlassAbs: U(V3(.0135, .0045, .0085)),
+      tInt: U(null), tIntD: U(null), tVol: U(null), tHz: U(null), tGridA: U(null), uAir: U(0), tDust: U(null), tWob: U(null), uWet: U(0), uFrost: U(0), uGlassAbs: U(V3(.0135, .0045, .0085)),
     };
     const vol = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); vol.needsUpdate = true; S.tVol.value = vol; this.volClear = vol;
     this.envr = new Environment(S, quality.pano); this.envr.setComponents(standInComponents(), 0, { E: 6.3, dir: [-.62, .5, -.6].map(v => v / Math.hypot(.62, .5, .6)) });
@@ -53,8 +53,9 @@ export class Engine {
     this.ringRT = rt(512, 512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); S.tRing.value = this.ringRT.texture; this.ringPass = new Pass(ringFrag, this.pick('uRain uTime'));
     this.beadRT = rt(1024, 1024, { minFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); new Pass(beadFrag, {}).render(r, this.beadRT); S.tBead.value = this.beadRT.texture;
     this.waterMesh = new THREE.Mesh(wg, this.waterMat); this.waterMesh.frustumCulled = false; this.waterMesh.renderOrder = 5; this.insideExtra.add(this.waterMesh);
-    this.glassMat = material({ vertexShader: glassVert, fragmentShader: glassFrag, uniforms: this.pick('uVPc tPano uSH uRoomMin uRoomMax uDirA uColA uDirB uColB uSoftA uSoftB tShA tShB uMatA uMatB uFlashPos uFlashCol tH tFoam tLit tHull uShipInv uShipMat uSigA uSigS uTime tRoom tRoomDepth tDesk uDeskMap uVP uCam uDeskRect uAmbTop uAmbSide tInt tIntD tVol tHz tDust tWob tBead uIVP uVPg uRes uWet uFrost uGlassAbs uBub'), side: THREE.DoubleSide });
+    this.glassMat = material({ vertexShader: glassVert, fragmentShader: glassFrag, uniforms: this.pick('uVPc tPano uSH uRoomMin uRoomMax uDirA uColA uDirB uColB uSoftA uSoftB tShA tShB uMatA uMatB uFlashPos uFlashCol tH tFoam tLit tHull uShipInv uShipMat uSigA uSigS uTime tRoom tRoomDepth tDesk uDeskMap uVP uCam uDeskRect uAmbTop uAmbSide tInt tVol tDust tWob tBead uVPg uRes uWet uFrost uGlassAbs uBub'), side: THREE.DoubleSide });
     this.bottle = new THREE.Mesh(bottleGeometry(quality.bottleSeg), this.glassMat); this.bottle.frustumCulled = false; this.front.add(this.bottle);
+    this.airPass = new Pass(airFrag, { tC: U(null), ...this.pick('tIntD tVol tHz uIVP uVPg uCam') }, { mat: { depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth } });
     // --- far room
     this.farPass = new Pass(farFrag, this.pick('tPanoFar uRoomMin uRoomMax uIVPr uCamL'), { mat: { depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth } });
     // the room behind the bottle; its depth (pushed back a little) keeps nearer things on the desk in front of the glass
@@ -93,17 +94,17 @@ export class Engine {
   litUniforms() { return this.pick('tPano tEnvCube uSH uRoomMin uRoomMax uDirA uColA uDirB uColB uSoftA uSoftB tShA tShB uMatA uMatB uFlashPos uFlashCol tCausL uCloud uWetness uSnowCover uTimeL uMirror uClip uCloudCol uLant uLantT uLantCol uShipMatL uCamL'); }
   // moving objects cast shadows through a bare version of their own vertex shader (it must not read the map being drawn)
   withShadow(m, frag) { m.shadow = material({ vertexShader: m.vertexShader, fragmentShader: frag, uniforms: m.uniforms, side: THREE.DoubleSide, colorWrite: false }); return m; }
-  ropeMaterial(corners) { return this.withShadow(material({ vertexShader: ropeVert, fragmentShader: ropeFrag, uniforms: { ...this.litUniforms(), uPix: U(.001), uCorner: U(corners), uOrthoDir: U(V3()), uOrtho: U(0), uMinPx: U(.62), uSway: U(0), uTimeR: this.S.uTime }, side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), ropeShadowFrag); }
+  ropeMaterial(corners) { return this.withShadow(material({ vertexShader: ropeVert, fragmentShader: ropeFrag, uniforms: { ...this.litUniforms(), uPix: U(.001), uCorner: U(corners), uOrthoDir: U(V3()), uOrtho: U(0), uMinPx: U(.62), uSway: U(0), uTimeR: this.S.uTime, tGridA: this.S.tGridA, uAir: this.S.uAir }, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), ropeShadowFrag); }
   sailMaterial(tCloth, w) { return this.withShadow(material({ vertexShader: sailVert, fragmentShader: sailFrag, uniforms: { ...this.litUniforms(), tCloth: U(tCloth), uClothW: U(w), tCanvas: U(this.canvasTex) }, side: THREE.DoubleSide }), plainShadowFrag); }
   standIn() { const g = new THREE.PlaneGeometry(1120, 740); g.rotateX(-Math.PI / 2); g.translate(0, B.DESK_Y, 30); const m = new THREE.Mesh(g, this.roomMaterial({ base: [.28, .16, .09], rough: .35 })); m.name = 'standin'; this.room.add(m); }
   resize(w, h) {
     if (this.w === w && this.h === h) return; this.w = w; this.h = h; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); const S = this.S;
-    [this.int, this.body, this.roomRT, this.roomBlur, this.refl, this.main].forEach(t => { t?.depthTexture?.dispose(); t?.dispose(); });
+    [this.int, this.clear, this.body, this.roomRT, this.roomBlur, this.refl, this.main].forEach(t => { t?.depthTexture?.dispose(); t?.dispose(); });
     this.int = rt(w, h, { samples: this.q.msaa, depthBuffer: true, depthTexture: DT(w, h) }); this.roomRT = rt(w, h, { samples: this.q.msaaRoom ?? this.q.msaa, depthBuffer: true, depthTexture: DT(w, h) });
     this.roomBlur = rt(w, h, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.refl = rt(w * this.q.refl | 0, h * this.q.refl | 0, { samples: this.q.msaaRefl ?? 0, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.body = rt(w * .42 | 0, h * .42 | 0, { depthBuffer: true }); S.tBody.value = this.body.texture;
     this.main = rt(w, h, { samples: this.q.msaaMain ?? this.q.msaa, depthBuffer: true }); this.acc?.dispose(); this.acc = null; this.nAcc = 0;
-    S.tInt.value = this.int.texture; S.tIntD.value = this.int.depthTexture; S.tRoom.value = this.roomBlur.texture; S.tRoomDepth.value = this.roomRT.depthTexture; S.tRefl.value = this.refl.texture; S.uRes.value.set(w, h); this.post.resize(w, h); this.onresize?.(w, h);
+    this.clear = rt(w, h, { depthBuffer: true }); S.tInt.value = this.clear.texture; S.tIntD.value = this.int.depthTexture; S.tRoom.value = this.roomBlur.texture; S.tRoomDepth.value = this.roomRT.depthTexture; S.tRefl.value = this.refl.texture; S.uRes.value.set(w, h); this.post.resize(w, h); this.onresize?.(w, h);
   }
   setPass(name) { // main | shadow | mirror
     const sh = name === 'shadow'; this.S.uMirror.value = name === 'mirror' ? 1 : 0; this.S.uClip.value = name === 'mirror' ? 1 : 0;
@@ -112,7 +113,7 @@ export class Engine {
   }
   shadow(rtv, dir, mat) { const c = this.shCam, q = V3(-2, 16, 0); c.position.copy(q).addScaledVector(dir, 130); c.up.set(0, 1, 0); c.lookAt(q); c.updateMatrixWorld(); mat.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
     for (const o of this.objs) if (o.rope) { o.mat.uniforms.uOrtho.value = 1; o.mat.uniforms.uOrthoDir.value.copy(dir).negate(); o.mat.uniforms.uPix.value = 104 / rtv.width; }
-    const r = this.r; r.setRenderTarget(rtv); r.clear(true, true, false); r.render(this.inside, c); for (const o of this.objs) if (o.rope) { o.mat.uniforms.uOrtho.value = 0; o.mat.uniforms.uPix.value = this.S.uPix.value; } }
+    const r = this.r; c.layers.enable(1); r.setRenderTarget(rtv); r.clear(true, true, false); r.render(this.inside, c); for (const o of this.objs) if (o.rope) { o.mat.uniforms.uOrtho.value = 0; o.mat.uniforms.uPix.value = this.S.uPix.value; } }
   photons(rtv, L, point, shM, sh, map) {
     const u = this.phMat.uniforms, S = this.S, r = this.r; const d = V3(...L.toArray()).normalize(); const ax = V3(1, 0, 0).addScaledVector(d, -d.x).normalize(), ay = V3().crossVectors(d, ax).normalize(); const cx = V3(35, B.AXIS_Y, 0);
     // footprint of the bottle's bounding box on the desk
@@ -140,7 +141,7 @@ export class Engine {
     const sh = S.uSH.value, irr = (x, y, z) => V3().copy(sh[0]).addScaledVector(sh[1], y).addScaledVector(sh[2], z).addScaledVector(sh[3], x).addScaledVector(sh[6], 3 * z * z - 1).addScaledVector(sh[8], x * x - y * y).max(V3());
     S.uAmbTop.value.copy(irr(0, 1, 0)).multiplyScalar(.8 / Math.PI).lerp(S.uCloudCol.value.clone().multiplyScalar(.9), W.cloud * .7); S.uAmbSide.value.copy(irr(0, 0, 1)).add(irr(0, 0, -1)).multiplyScalar(.35 / Math.PI);
     S.uBottleGlow.value.copy(S.uAmbSide.value).multiply(S.uSigS.value).divide(S.uSigA.value.clone().add(S.uSigS.value)).multiplyScalar(1.6);
-    const cl = irr(0, 1, 0).add(irr(0, 0, 1)).multiplyScalar(.5 / Math.PI); const cd = 1 - .72 * W.cloudDark; S.uCloudCol.value.copy(cl).multiplyScalar(cd).addScaledVector(S.uColA.value, .05 * cd); S.uCloud.value = W.cloud; S.uRain.value = W.rain; S.uWindS.value = Math.hypot(...s.wind); S.uWindV.value.set(s.wind[0], s.wind[1]); { const q = Math.min(1, Math.max(0, (S.uWindS.value - 10) / 12)); S.uBub.value = .25 + .45 * q * q * (3 - 2 * q); }
+    const cl = irr(0, 1, 0).add(irr(0, 0, 1)).multiplyScalar(.5 / Math.PI); const cd = 1 - .72 * W.cloudDark; S.uCloudCol.value.copy(cl).multiplyScalar(cd).addScaledVector(S.uColA.value, .05 * cd); S.uCloud.value = W.cloud; S.uRain.value = W.rain; S.uWindS.value = Math.hypot(...s.wind); S.uWindV.value.set(s.wind[0], s.wind[1]);
     S.uFlashTint.value.copy(S.uFlashCol.value);
     { const t = s.time, f = .93 + .05 * Math.sin(t * 9.1) * Math.sin(t * 3.7) + .02 * Math.sin(t * 23); S.uLantCol.value.setScalar(W.lanterns * f * 4); } // oil flames never burn quite steady
     // ship transform
@@ -157,14 +158,16 @@ export class Engine {
     this.farPass.render(r, this.roomRT); r.render(this.room, cam);
     this.post.dof.u.uN.value = moved && !all ? 20 : 40; const focus = this.focus ?? cam.position.distanceTo(V3(0, 10, 0)); this.post.dofRoom(r, this.roomRT.texture, this.roomRT.depthTexture, cam, focus, this.roomBlur); }
     // ship mirrored in the sea
-    if (turn(1)) { S.uVPR.value.copy(S.uVP.value); this.setPass('mirror'); r.setRenderTarget(this.refl); r.clear(true, true); r.render(this.inside, cam); }
+    if (turn(1)) { S.uVPR.value.copy(S.uVP.value); this.setPass('mirror'); r.setRenderTarget(this.refl); r.clear(true, true); cam.layers.enable(1); r.render(this.inside, cam); cam.layers.disable(1); }
     // inside of the bottle
     if (W.rain > .01) this.ringPass.render(r, this.ringRT); S.uVPc.value.copy(S.uVPg.value); r.setRenderTarget(this.body); r.clear(true, true); r.render(this.bodyScene, gc);
     this.setPass('main'); r.setRenderTarget(this.int); r.clear(true, true); r.render(this.inside, gc); S.uVPc.value.copy(S.uVP.value);
     for (const f of this.hooks.after) f(r, s);
+    // lay the air over it, then draw what is thinner than a pixel: ropes, rain, spray, the glow of the lamps
+    this.airPass.u.tC.value = this.int.texture; this.airPass.render(r, this.clear); gc.layers.set(1); r.render(this.inside, gc); gc.layers.set(0);
     // assemble
     this.copy.u.t.value = this.roomBlur.texture; r.setRenderTarget(this.main); r.clear(true, true); this.copy.render(r, this.main); r.render(this.front, cam);
     for (const f of this.hooks.post) f(r, s);
-    const P = this.post.final.u; P.uExp.value = W.exposure * (this.expo ?? 1); P.uTime.value = s.time % 7.3; let out = this.main.texture; if (na > 0) { this.acc ||= rt(this.w, this.h, { type: THREE.FloatType }); this.accMat.u.t.value = out; this.accMat.u.k.value = 1 / na; this.accMat.render(r, this.acc); out = this.acc.texture; } this.post.run(r, out, null); this.frame = (this.frame || 0) + 1;
+    const P = this.post.final.u; P.uExp.value = W.exposure * (this.expo ?? 1); P.uTime.value = s.time % 7.3; P.uLift.value.set(.011, .011, .013).addScaledVector(V3(.007, .007, .008), W.lightning);  let out = this.main.texture; if (na > 0) { this.acc ||= rt(this.w, this.h, { type: THREE.FloatType }); this.accMat.u.t.value = out; this.accMat.u.k.value = 1 / na; this.accMat.render(r, this.acc); out = this.acc.texture; } this.post.run(r, out, null); this.frame = (this.frame || 0) + 1;
   }
 }

@@ -1,0 +1,12 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs'; import * as THREE from 'three';
+import { bottleGeometry } from '../src/render/bottleMesh.js';
+globalThis.matchMedia ??= () => ({ matches: false }); const { placer, clearance } = await import('../src/ui/orbit.js');
+const { bounds } = JSON.parse(readFileSync(new URL('../public/assets/room/room.json', import.meta.url))), place = placer(bounds), R = clearance(12, 28, 1.6), t = new THREE.Vector3(), c = new THREE.Vector3();
+const at = s => place(s, t.set(s.tx, s.ty, s.tz), R, c), rnd = (s => () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648)(5), edge = () => { const q = rnd(); return q < .2 ? 0 : q < .4 ? 1 : rnd(); };
+const any = () => ({ az: rnd() * 360, el: 1.2 + 60.8 * edge() ** 2, d: rnd() < .6 ? 48 + 100 * rnd() ** 2 : 48 * Math.exp(rnd() * Math.log(1100 / 48)), tx: -60 + 170 * edge(), ty: -14 + 60 * edge(), tz: -24 + 48 * edge() });
+test('the near plane stays clear of glass, neck, cork, stand and the tall things on the desk from every view', () => {
+  const v = bottleGeometry(48).attributes.position.array, gap = b => Math.hypot(...[c.x, c.y, c.z].map((p, i) => Math.max(b[0][i] - p, 0, p - b[1][i]))); // corners of the near plane are R - 1 away
+  for (let n = 0; n < 6000; n++) { const s = any(); at(s); if (c.length() < 260) for (let i = 0; i < v.length; i += 3) if (Math.abs(v[i] - c.x) < R - 1 && Math.hypot(v[i] - c.x, v[i + 1] - c.y, v[i + 2] - c.z) < R - 1) assert.fail('glass cut at ' + JSON.stringify(s));
+    for (const k of ['stand', 'books', 'compass', 'inkwell', 'spyglass', 'spectacles', 'logbook', 'magnifier', 'lamp_body', 'lamp_chimney']) assert.ok(gap(bounds[k]) > R - 1, k + ' cut at ' + JSON.stringify(s)); assert.ok(!(c.x > 100 && c.x < 152 && Math.hypot(c.y - 14, c.z) < 12 + R - 1), 'neck cut at ' + JSON.stringify(s)); } });
+test('the lens never jumps: small turns, pans and zooms move it a little', () => {
+  const e = new THREE.Vector3(), step = { az: .05, el: .05, tx: .05, ty: .05, tz: .05, d: 0 }; for (let n = 0; n < 20000; n++) { const s = any(); at(s); const d = c.distanceTo(t); e.copy(c); for (const k in step) { const q = { ...s, [k]: k === 'd' ? s.d * 1.001 : s[k] + step[k] }; at(q); assert.ok(Math.abs(Math.log(c.distanceTo(t) / d)) < .015 && c.distanceTo(e) / d < .03, k + ' jumps at ' + JSON.stringify(s) + ' ' + c.distanceTo(t) / d + ' ' + c.distanceTo(e) / d); } } });

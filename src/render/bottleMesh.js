@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { B, rOuter } from '../shared/bottle.js';
+import { B, HEEL_P, rOuter } from '../shared/bottle.js';
 /** outer skin, revolved about the bottle axis (X) */
 export function bottleGeometry(seg = 384) {
-  const pts = []; const punt = r => r < B.PUNT_R ? B.PUNT_H * (1 - (r / B.PUNT_R) ** 2) ** 2 : 0;
+  const pts = []; const punt = r => r < B.PUNT_R ? B.PUNT_H * (1 - (r / B.PUNT_R) ** 2) ** 3 : 0;
   for (let i = 0; i <= 28; i++) { const r = (B.RO - B.HEELO) * i / 28; pts.push([B.XO_BASE + punt(r), r]); }
-  for (let i = 1; i <= 20; i++) { const a = Math.PI / 2 * i / 20; pts.push([B.XO_BASE + B.HEELO - B.HEELO * Math.cos(a), B.RO - B.HEELO + B.HEELO * Math.sin(a)]); }
+  for (let i = 1; i <= 32; i++) { const a = Math.PI / 2 * i / 32; pts.push([B.XO_BASE + B.HEELO - B.HEELO * Math.max(0, Math.cos(a)) ** (2 / HEEL_P), B.RO - B.HEELO + B.HEELO * Math.sin(a) ** (2 / HEEL_P)]); }
   for (let i = 1; i <= 3; i++) { const x = B.XO_BASE + B.HEELO + (B.X_SH0 - B.XO_BASE - B.HEELO) * i / 3; pts.push([x, rOuter(x)]); }
   for (let i = 1; i <= 56; i++) { const x = B.X_SH0 + (B.X_SH1 - B.X_SH0) * i / 56; pts.push([x, rOuter(x)]); }
   for (let i = 1; i <= 88; i++) { const x = B.X_SH1 + (B.X_LIP - B.X_SH1) * i / 88; pts.push([x, rOuter(x)]); }

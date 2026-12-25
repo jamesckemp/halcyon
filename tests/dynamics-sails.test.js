@@ -15,6 +15,15 @@ for (const n of Object.keys(WEATHER)) test(`canvas in ${n}: stretch, area, belly
   sq.sort((a, b) => a - b); const md = sq[sq.length >> 1]; console.log(`   ${n}: ${r.sails.filter(s => !s.furled).length} sails set, stretch p99 ${(100 * p99).toFixed(1)}% max ${(100 * mx).toFixed(1)}%, square-sail draught ${(100 * sq[0]).toFixed(1)}..${(100 * md).toFixed(1)}..${(100 * sq[sq.length - 1]).toFixed(1)}% of chord, load ${[...r.load].slice(0, 3).map(v => (v / 1e3).toFixed(0))} kN`);
   if (n === 'breeze' || n === 'rain' || n === 'storm') assert.ok(md > 0.11 && md < 0.17, 'median draught ' + md); if (n === 'calm') assert.ok(md < 0.09, 'hangs slack in calm ' + md);
 });
+test('drawing square sails stand smooth: no pleats between the threads, the foot a shallow arch', () => {
+  for (const n of ['breeze', 'rain', 'storm', 'snow', 'fog']) {
+    const { r, run } = make(n); run(8); let worst = 0, id = '', lo = 1, hi = 0;
+    for (const s of r.sails) if (!s.furled && s.type === 'square') { const { nu, nv } = s, x = s.cloth.x, a = 3 * (nu - 1), l = Math.hypot(x[a] - x[0], x[a + 2] - x[2]), nx = (x[a + 2] - x[2]) / l, nz = (x[0] - x[a]) / l, g = Math.sign(nx), d = (i, j) => { const k = 3 * (j * nu + i); return g * (x[k] * nx + x[k + 2] * nz); };
+      for (let j = 1; j < nv - 1; j++) for (let i = 1; i < nu - 1; i++) { const e = (d(i - 1, j) + d(i + 1, j)) / 2 - d(i, j); if (e > worst) { worst = e; id = s.id; } } // depth of a groove against its two neighbours
+      if (/lower_topsail|gallant|royal/.test(s.id) && n !== 'fog') { const y = (i, j) => x[3 * (j * nu + i) + 1], c = (y(0, nv - 1) + y(nu - 1, nv - 1)) / 2, q = (y(nu >> 1, nv - 1) - c) / ((y(0, 0) + y(nu - 1, 0)) / 2 - c); lo = Math.min(lo, q); hi = Math.max(hi, q); } }
+    console.log(`   ${n}: deepest groove ${worst.toFixed(2)} m (${id})${hi ? `, foot arch ${(100 * lo).toFixed(0)}-${(100 * hi).toFixed(0)} % of the hoist` : ''}`); assert.ok(worst < 0.27, `${n} ${id} ${worst}`); if (n !== 'fog') assert.ok(lo > 0.18 && hi < 0.42, `${n} foot ${lo} ${hi}`);
+  }
+});
 test('no jitter: frame-to-frame acceleration of a drawing sail stays far below its motion', () => {
   const { r, run } = make('breeze'); run(4); const s = r.sails.find(q => q.type === 'square' && q.mast === 'main' && q.group === 'topgallants') || r.sails[3], c = s.cloth, N = 3 * c.n; let a = c.x.slice(0, N), b = a, S = 0, k = 0; run(3, () => { const x = c.x.slice(0, N); if (k++ > 1) for (let i = 0; i < N; i++) S += (x[i] - 2 * b[i] + a[i]) ** 2; a = b; b = x; }); const rms = Math.sqrt(S / (k - 2) / c.n); console.log(`   rms second difference ${(1e3 * rms).toFixed(2)} mm`); assert.ok(rms < 0.002);
 });

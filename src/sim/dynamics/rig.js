@@ -10,7 +10,9 @@ function along(poly, t) { if (poly.length === 2) return mix(poly[0], poly[1], t)
 
 export const CANVAS = {
   furlTime: 8, // s, from fully set to stowed
-  square: { weft: 0.065, warp: 0.04, foot: 0.7, taut: 0.6, sigma: 0.95, D: 2.0 }, lowerTopsail: { weft: 0.10, warp: 0.14, foot: 0.06, taut: 0.8, sigma: 0.95, D: 2.0 }, fore: { weft: 0.008, warp: 0.006, sigma: 0.75, D: 1.6 },
+  // D, N m: bare No. 1 canvas is 2; the doubled seams every 0.6 m and a mesh of 0.9 m ask for more, or a slack sail pleats from thread to thread of the mesh
+  square: { weft: 0.065, warp: 0.04, foot: 0.7, taut: 0.6, sigma: 0.95, D: 20 }, light: { weft: 0.047, warp: 0.02, foot: 0.7, taut: 0.6, sigma: 0.95, D: 20 }, // light: topgallants and royals
+  lowerTopsail: { weft: 0.044, warp: 0.08, foot: 0.3, taut: 0.7, sigma: 0.95, D: 20 }, fore: { weft: 0.008, warp: 0.006, sigma: 0.75, D: 1.6 },
   added: 2.0, // kg/m2, added mass of air moving with a cloth disturbance of about 6 m wavelength (2 rho / k)
 };
 
@@ -21,7 +23,7 @@ export class SailSim {
     const sq = this.type === 'square', nu = this.nu = def.nu, nv = this.nv = def.nv, rest = new Float64Array(nu * nv * 3), K = def.K; // K: normalised geometry
     this.K = K; const P = (u, v) => sq ? this.squarePoint(u, v) : this.type === 'gaff' ? this.gaffPoint(u, v) : this.triPoint(u, v);
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const p = P(i / (nu - 1), j / (nv - 1)); rest.set(p, 3 * (j * nu + i)); }
-    const tight = sq ? 0 : Math.min(0.012, 0.09 / Math.max(1, len(sub(K.clewP, K.top || K.head[K.head.length - 1])))); const m = sq ? /lower_topsail/.test(def.yard || def.id) ? CANVAS.lowerTopsail : CANVAS.square : CANVAS.fore, bump = x => 4 * x * (1 - x);
+    const tight = sq ? 0 : Math.min(0.012, 0.09 / Math.max(1, len(sub(K.clewP, K.top || K.head[K.head.length - 1])))); const yd = def.yard || def.id, m = !sq ? CANVAS.fore : /lower_topsail/.test(yd) ? CANVAS.lowerTopsail : /topgallant|royal/.test(yd) ? CANVAS.light : CANVAS.square, bump = x => 4 * x * (1 - x);
     const su = sq ? (u, v) => m.weft * (0.12 + 0.88 * smooth(v / 0.4)) * lerp(1, m.foot, smooth((v - m.taut) / (1 - m.taut))) : this.type === 'gaff' ? (u, v) => m.weft * (0.35 + 0.65 * smooth(v / 0.3)) * (v > 0.97 ? 0.6 : 1) : (u, v) => m.weft * (v > 0.97 ? 0.5 : 1) * (0.4 + 0.6 * smooth((1 - v) / 0.12)) + 0;
     const sv = sq ? (u, v) => m.warp * Math.pow(bump(u), 0.6) : (u, v) => m.warp * bump(u) - tight * Math.pow(u, 6); // leech rope of a fore-and-aft sail hauled taut by the sheet
     this.m = m; this.cloth = new Cloth({ nu, nv, rest, slackU: su, slackV: sv, sigma: m.sigma, added: CANVAS.added, EA: sq ? [3.2e5, 4.2e5] : [6.4e5, 8.4e5], D: m.D, ropeFoot: sq ? 30 : 6 });
@@ -172,7 +174,7 @@ export class Rig {
     for (const s of this.sails) { const t = pl[s.id]; if (t !== s.target) { const taking = t < s.target; s.delay = instant ? 0 : (order[s.mast] ?? 0.3) * 1.2 + (taking ? (45 - s.K.c[1]) : s.K.c[1]) * 0.05 + this.r() * 0.6; } s.target = t; if (instant) { if (t === 0) s.stow(); else { s.f = t; s.furled = false; s.cloth.x.set(s.cloth.rest); s.cloth.v.fill(0); s.applyStage(); } } }
     this.applyCanvas();
   }
-  applyCanvas() { for (const s of this.sails) { const m = s.m; s.cloth.setMass(m.sigma * (1 + 0.45 * this.wet + 0.35 * this.frost), CANVAS.added); s.cloth.setBending(m.D * (1 + 1.2 * this.wet + 14 * this.frost)); s.cloth.visc = 0.25 + 0.5 * this.wet + 0.3 * this.frost; } this.cw = this.wet; this.cf = this.frost; for (const f of this.flags) f.cloth.setMass(0.17 * (1 + 0.9 * this.wet + 0.3 * this.frost), 0.45); }
+  applyCanvas() { for (const s of this.sails) { const m = s.m; s.cloth.setMass(m.sigma * (1 + 0.45 * this.wet + 0.35 * this.frost), CANVAS.added); s.cloth.setBending(s.type === 'square' ? m.D * (1 + 0.3 * this.wet + 1.5 * this.frost) : m.D * (1 + 1.2 * this.wet + 14 * this.frost)); s.cloth.visc = 0.25 + 0.5 * this.wet + 0.3 * this.frost; } this.cw = this.wet; this.cf = this.frost; for (const f of this.flags) f.cloth.setMass(0.17 * (1 + 0.9 * this.wet + 0.3 * this.frost), 0.45); }
   shelter(s) { // velocity ratio behind the sails standing upwind on the other masts, 3 x 3 points
     const d = this.wdir, own = s.mast; for (let q = 0; q < 9; q++) { const u = (q % 3) / 2, v = Math.floor(q / 3) / 2, Q = s.K ? s.K.quad : [s.def.hoist[0], s.def.hoist[0], s.def.hoist[1], s.def.hoist[1]], P = mix(mix(Q[0], Q[1], u), mix(Q[3], Q[2], u), v); let f = 1;
       for (const o of this.sails) { if (o === s || o.mast === own && o.type === s.type || o.f < 0.15) continue; const K = o.K, dn = dot(d, K.n); if (Math.abs(dn) < 0.12) continue; const t = dot(sub(P, K.c), K.n) / dn; if (t < 1.5 || t > 70) continue; const h = add(P, d, -t), T = K.quad, yt = (T[0][1] + T[1][1]) / 2, yb = (T[2][1] + T[3][1]) / 2, b = (yt - h[1]) / Math.max(0.5, yt - yb); const L = mix(T[0], T[3], clamp(b, 0, 1)), R = mix(T[1], T[2], clamp(b, 0, 1)), e = sub(R, L), el = Math.max(1, len(e)), a = dot(sub(h, L), e) / (el * el); const sp = 1.2 + 0.07 * t, ma = Math.min(a, 1 - a) * el, mb = Math.min(b, 1 - b) * Math.max(0.5, yt - yb), cov = smooth(0.5 + ma / (2 * sp)) * smooth(0.5 + mb / (2 * sp)); f *= 1 - 0.36 * Math.exp(-t / 40) * cov * o.f; }

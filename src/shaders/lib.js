@@ -1,5 +1,5 @@
 // Shared GLSL. Everything is in world units (1 u = 1 m at ship scale).
-import { B } from '../shared/bottle.js';
+import { B, HEEL_P } from '../shared/bottle.js';
 const f = v => (Number.isInteger(v) ? v + '.0' : String(v));
 
 export const CONST = /* glsl */`
@@ -21,6 +21,7 @@ export const CONST = /* glsl */`
 const float AY=${f(B.AXIS_Y)}, RI=${f(B.R)}, XB=${f(B.X_BASE)}, HEEL=${f(B.HEEL)}, SH0=${f(B.X_SH0)}, SH1=${f(B.X_SH1)}, RN=${f(B.R_NECK)}, XLIP=${f(B.X_LIP)};
 const float RO=${f(B.RO)}, XOB=${f(B.XO_BASE)}, HEELO=${f(B.HEELO)}, RON=${f(B.RO_NECK)}, LIP0=${f(B.LIP0)}, LIP1=${f(B.LIP1)}, ROL=${f(B.RO_LIP)};
 const float PUNTR=${f(B.PUNT_R)}, PUNTH=${f(B.PUNT_H)}, DESKY=${f(B.DESK_Y)};
+const float HP=${f(HEEL_P)}; // both heels are superellipses
 const float IOR_G=1.52, IOR_W=1.333;
 const float MEN=.30,MENW=.36; // meniscus height and decay at the glass
 const vec4 WDOM=vec4(-68.,-33.2,156.,66.4); // water domain: x0,z0,Lx,Lz
@@ -45,12 +46,13 @@ float rInner(float x,out float dr){float k=1./(SH1-SH0),t=(x-SH0)*k;dr=(RN-RI)*d
 float rOuter(float x,out float dr){float k=1./(SH1-SH0),t=(x-SH0)*k;dr=(RON-RO)*dsmoother(t)*k;float r=RO+(RON-RO)*smoother(t);
  float a=(x-(LIP0-2.))/2.5,b=(x-(LIP1-3.))/3.;float wa=smoother(a),wb=1.-.18*smoother(b);
  dr+=(ROL-RON)*(dsmoother(a)/2.5*wb-wa*.18*dsmoother(b)/3.);return r+(ROL-RON)*wa*wb;}
-float punt(float r){float q=1.-sq(r/PUNTR);return r<PUNTR?PUNTH*q*q:0.;}
+float punt(float r){float q=1.-sq(r/PUNTR);return r<PUNTR?PUNTH*q*q*q:0.;}
+float heel(vec2 a){a=max(a,0.);return a.x>0.&&a.y>0.?pow(pow(a.x,HP)+pow(a.y,HP),1./HP):a.x+a.y;}
 float sdInner(vec3 p){vec2 yz=vec2(p.y-AY,p.z);float r=length(yz);
- if(p.x<0.){vec2 a=vec2(XB+HEEL-p.x+punt(r),r-(RI-HEEL));return length(max(a,0.))+min(max(a.x,a.y),0.)-HEEL;}
+ if(p.x<0.){vec2 a=vec2(XB+HEEL-p.x+punt(r),r-(RI-HEEL));return heel(a)+min(max(a.x,a.y),0.)-HEEL;}
  float dr;float ri=rInner(p.x,dr);return (r-ri)/sqrt(1.+dr*dr);}
 float sdOuter(vec3 p){vec2 yz=vec2(p.y-AY,p.z);float r=length(yz);
- if(p.x<0.){vec2 a=vec2(XOB+HEELO-p.x+punt(r),r-(RO-HEELO));return length(max(a,0.))+min(max(a.x,a.y),0.)-HEELO;}
+ if(p.x<0.){vec2 a=vec2(XOB+HEELO-p.x+punt(r),r-(RO-HEELO));return heel(a)+min(max(a.x,a.y),0.)-HEELO;}
  float dr;float ro=rOuter(p.x,dr);return max((r-ro)/sqrt(1.+dr*dr),p.x-XLIP);}
 vec3 nInner(vec3 p){if(p.x>-40.){float dr;float r=max(length(vec2(p.y-AY,p.z)),1e-3);rInner(p.x,dr);return normalize(vec3(-dr,(p.y-AY)/r,p.z/r));}
  vec2 e=vec2(.02,0.);return normalize(vec3(sdInner(p+e.xyy)-sdInner(p-e.xyy),sdInner(p+e.yxy)-sdInner(p-e.yxy),sdInner(p+e.yyx)-sdInner(p-e.yyx)));}
@@ -126,10 +128,10 @@ float hullTrace(vec3 p,vec3 d,float tmax){vec3 o=(uShipInv*vec4(p,1.)).xyz,v=(uS
  if(t0>=t1)return -1.;float t=t0;for(int i=0;i<HT;i++){float s=sdHull(p+d*t);if(s<.04)return t;t+=max(s*.97,.07);if(t>t1)break;}return -1.;}
 vec3 hullNormal(vec3 p){vec2 e=vec2(.28,0.);return normalize(vec3(sdHull(p+e.xyy)-sdHull(p-e.xyy),sdHull(p+e.yxy)-sdHull(p-e.yxy),sdHull(p+e.yyx)-sdHull(p-e.yyx)));}
 // ray from inside water towards the surface from below. returns t or -1
-float surfFromBelow(vec3 p,vec3 d,float tmax){if(d.y<=.0005&&p.y<-6.)return -1.;float h0=etaAt(p.xz)-p.y;float t=0.,tp=0.,hp=h0;
+float surfFromBelow(vec3 p,vec3 d,float tmax){if(d.y<=.0005&&p.y<-6.)return -1.;float h0=textureLod(tH,wuv(p.xz),2.).x-p.y;float t=0.,tp=0.,hp=h0;
  float dt=clamp(max(h0,.4)/max(abs(d.y),.12),.4,tmax/6.+.4);
- for(int i=0;i<SB;i++){t+=dt;if(t>tmax)t=tmax;vec3 q=p+d*t;float h=etaAt(q.xz)-q.y;
-  if(h<0.){float a=tp,b=t;for(int j=0;j<4;j++){float m=.5*(a+b);vec3 r=p+d*m;if(etaAt(r.xz)-r.y<0.)b=m;else a=m;}return .5*(a+b);}
+ for(int i=0;i<SB;i++){t+=dt;if(t>tmax)t=tmax;vec3 q=p+d*t;float h=textureLod(tH,wuv(q.xz),2.).x-q.y;
+  if(h<0.){float a=tp,b=t;for(int j=0;j<4;j++){float m=.5*(a+b);vec3 r=p+d*m;if(textureLod(tH,wuv(r.xz),2.).x-r.y<0.)b=m;else a=m;}return .5*(a+b);}
   if(t>=tmax)break;hp=h;tp=t;dt=clamp(h/max(abs(d.y),.15)*.8,.5,tmax*.3+.5);}
  return -1.;}
 `;
@@ -138,13 +140,14 @@ float surfFromBelow(vec3 p,vec3 d,float tmax){if(d.y<=.0005&&p.y<-6.)return -1.;
 export const ROOM = /* glsl */`
 uniform sampler2D tRoom; uniform sampler2D tRoomDepth; uniform sampler2D tDesk; uniform vec4 uDeskMap; // x0,z0,w,h
 uniform mat4 uVP; uniform vec3 uCam; uniform vec4 uDeskRect; uniform float uRoomLodBias;
-vec3 roomColor(vec3 p,vec3 d,float lod){
+vec3 roomColor(vec3 p,vec3 d,float lod,float pm){ // pm: least blur of the panorama (mip of a 4096 map)
+ float pl=max(lod*.7,pm+log2(float(textureSize(tPano,0).x))-12.);
  vec3 X;bool desk=false;
  if(d.y<-1e-4){float t=(DESKY-p.y)/d.y;X=p+d*t;desk=X.x>uDeskRect.x&&X.x<uDeskRect.z&&X.z>uDeskRect.y&&X.z<uDeskRect.w;}
  vec3 deskC=vec3(0.);
- if(desk){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;deskC=textureLod(tDesk,uv,lod).rgb;vec2 e2=smoothstep(vec2(0.),vec2(.05),uv)*smoothstep(vec2(0.),vec2(.05),1.-uv);float k2=e2.x*e2.y;if(k2<.999)deskC=mix(panoLod(tPano,normalize(X),lod*.7),deskC,k2);}
+ if(desk){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;deskC=textureLod(tDesk,uv,lod).rgb;vec2 e2=smoothstep(vec2(0.),vec2(.05),uv)*smoothstep(vec2(0.),vec2(.05),1.-uv);float k2=e2.x*e2.y;if(k2<.999)deskC=mix(panoLod(tPano,normalize(X),pl),deskC,k2);}
  else X=boxProject(p,d);
- vec4 c=uVP*vec4(X,1.);vec3 back=desk?deskC:panoLod(tPano,normalize(X),lod*.7);
+ vec4 c=uVP*vec4(X,1.);vec3 back=desk?deskC:panoLod(tPano,normalize(X),pl);
  if(c.w<=0.)return back;
  vec2 s=c.xy/c.w;vec2 e=smoothstep(vec2(.98),vec2(.86),abs(s));float w=e.x*e.y;
  // only trust the screen when the ray keeps roughly the camera's direction
@@ -182,7 +185,14 @@ vec3 ambIn(vec3 p,float dep){float r=length(vec2(p.y-AY,p.z));float wall=max(0.,
 vec3 bubblesAt(vec3 p,float dep){return dep>6.?vec3(0.):vec3(.8,.95,1.)*textureLod(tFoam,wuv(p.xz),0.).z*exp(-dep*.9);}
 // radiance arriving at p from direction d (p inside water)
 vec3 traceWater(vec3 p,vec3 d,float rnd){
- p.y=min(p.y,etaAt(p.xz)-.03);vec3 L=vec3(0.),T=vec3(1.);vec3 st=uSigA+uSigS;
+ p.y=min(p.y,etaAt(p.xz)-.03);
+#ifdef BODY
+ float s=sdInner(p)+.6; // the outermost row of pixels would look straight out through the wall it touches
+#else
+ float s=sdInner(p)+.02;
+#endif
+ if(s>0.)p-=nInner(p)*s;
+ vec3 L=vec3(0.),T=vec3(1.);vec3 st=uSigA+uSigS;
  for(int b=0;b<WB;b++){
   float tw=exitInner(p,d);float ts=surfFromBelow(p,d,tw);float tmax=ts>0.?ts:tw;
   float th=hullTrace(p,d,tmax);float t=th>0.?th:tmax;
@@ -194,9 +204,9 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
    vec3 li=lightIn(q,dep,dt);acc+=a*(ss*(li*pa*1.6+ambIn(q,dep)))*dt*exp(-bub*dt*.5);}
   L+=T*acc;T*=exp(-st*t);
   p=p+d*t;
-  if(th>0.){vec3 N=hullNormal(p);if(dot(N,d)>0.)N=-N;vec3 a=copper(p,N);vec3 l=refract(-uDirA,vec3(0,1,0),1./IOR_W);
+  if(th>0.){vec3 N=hullNormal(p);{float g=dot(N,d);if(g>0.)N=normalize(N-d*(g+.02));}vec3 a=copper(p,N);vec3 l=refract(-uDirA,vec3(0,1,0),1./IOR_W);
    float dep=max(0.,etaAt(p.xz)-p.y);vec3 li=lightIn(p+N*.3,dep,.2)*max(0.,dot(N,-l))/PI+ambIn(p+N*.5,dep)*(.65+.35*N.y);L+=T*a*li;return L;}
-  if(ts>0.){vec4 h=hAt(p.xz);vec3 N=normalize(vec3(-h.y,1.,-h.z));float c=max(dot(N,d),0.);float F=fresnel(c,IOR_W,1.);
+  if(ts>0.){vec4 h=textureLod(tH,wuv(p.xz),3.);vec3 N=normalize(vec3(-h.y,1.,-h.z));float c=max(dot(N,d),0.);float F=fresnel(c,IOR_W,1.);
    if(F<.999){vec3 o=refract(d,-N,IOR_W);vec3 e=panoLod(tPano,normalize(boxProject(p,o)),2.5);L+=T*(1.-F)*mix(e,uAmbTop*.8,textureLod(tFoam,wuv(p.xz),0.).x);}
    T*=F;if(max(T.r,max(T.g,T.b))<.02)return L;d=reflect(d,-N);p.y-=.03;continue;}
   // far glass wall: water -> glass -> air as a thin parallel plate, with exact outer refraction
@@ -204,14 +214,14 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
   float tg=exitOuter(p+N*.01,g);vec3 q=p+g*tg;vec3 M=normalize(nOuter(q)+wob(q,.014,1.)+wob(q+31.,.007,3.1));float c=dot(g,M);float F=fresnel(max(c,0.),IOR_G,1.);
 #ifdef BODY
   F=mix(1.,F,smoothstep(.755,.87,c)); // seen from above through a rough sea, the edge of total reflection has no outline
-#define OUTK .35
-#define OUTL 3.
+#define OUTK .15
+#define OUTL(y) 3.
 #else
 #define OUTK 1.
-#define OUTL 1.
+#define OUTL(y) mix(1.,7.,smoothstep(-.1,.1,y)) // the window seen through a cylinder of water is far out of focus
 #endif
   vec3 gl=exp(-vec3(.030,.010,.018)*tg);
-  if(F<.999){vec3 o=refract(g,-M,IOR_G);L+=T*gl*(1.-F)*OUTK*roomColor(q,o,OUTL);}
+  if(F<.999){vec3 o=refract(g,-M,IOR_G);L+=T*gl*(1.-F)*OUTK*roomColor(q,o,OUTL(o.y),-9.);}
   T*=F*gl*gl;if(max(T.r,max(T.g,T.b))<.03)return L;
   vec3 r=reflect(g,-M);vec3 w=refract(r,N,IOR_G/IOR_W);if(dot(w,w)<.5)w=reflect(d,-N);d=normalize(w);p=p-N*.05;
  }
@@ -219,5 +229,12 @@ vec3 traceWater(vec3 p,vec3 d,float rnd){
  L+=T*(uSigS/(uSigA+uSigS))*ambIn(p-nInner(p)*4.,max(0.,-p.y));
  return L;}
 `;
+
+// voxel grid of the bottle's air, z-slices tiled in a 2D atlas: scattered radiance + extinction
+export const GX = 160, GY = 48, GZ = 48, GCX = 8;
+export const GRID = /* glsl */`
+const ivec2 GT=ivec2(${GX},${GY}),GC=ivec2(${GCX},${GZ / GCX});const vec3 GN=vec3(${GX}.,${GY}.,${GZ}.),GMIN=vec3(-68.,-6.,-36.),GSZ=vec3(168.,57.,72.);
+vec4 gridAt(sampler2D t,vec3 p){vec3 g=(p-GMIN)/GSZ;if(any(lessThan(g,vec3(0.)))||any(greaterThan(g,vec3(1.))))return vec4(0.);vec2 l=clamp(g.xy*GN.xy,vec2(.5),GN.xy-.5);float z=clamp(g.z*GN.z-.5,0.,GN.z-1.001);float k=floor(z);vec2 A=GN.xy*vec2(GC);
+ vec2 a=(vec2(mod(k,float(GC.x)),floor(k/float(GC.x)))*GN.xy+l)/A;float k1=k+1.;vec2 b=(vec2(mod(k1,float(GC.x)),floor(k1/float(GC.x)))*GN.xy+l)/A;return mix(textureLod(t,a,0.),textureLod(t,b,0.),z-k);}`;
 
 export const FSQ_VERT = /* glsl */`out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`;
