@@ -1,0 +1,11 @@
+<!doctype html><title>sim client smoke test</title><script type="module">
+import { createSim } from '/src/sim/client.js';
+const out = {}; window.out = out;
+try {
+  const t0 = performance.now(), sim = await createSim({ hydro: '/assets/ship/hydro.json', sails: '/assets/ship/sails.json', weather: 'breeze', seed: 1 }); out.ready = performance.now() - t0; out.nx = sim.nx; out.nz = sim.nz; out.entries = sim.table.length; out.domain = sim.domain;
+  let frames = 0, arrivals = 0, back = 0, still = 0, last = null, max = 0; sim.onFrame(() => arrivals++); const buf = new Float32Array(sim.sailLength), t1 = performance.now();
+  await new Promise(r => { const f = () => { const p = sim.sample(); sim.sampleSails(buf); sim.drainSpray(() => {}); if (last !== null) { if (p.t < last - 1e-6) back++; if (p.t === last) still++; max = Math.max(max, p.t - last); } last = p.t; frames++; performance.now() - t1 < 6000 ? requestAnimationFrame(f) : r(); }; f(); });
+  Object.assign(out, { frames, arrivals, back, still, maxStep: max, simSeconds: sim.curr.t, stats: { ...sim.curr.stats } });
+  sim.setWeather('storm'); await new Promise(r => setTimeout(r, 1500)); sim.tap(0, 15, 1); sim.pause(true); await new Promise(r => setTimeout(r, 200)); const a = performance.now(), f = await sim.advance(10); out.advance10 = performance.now() - a; out.after = f.t; out.fin = f.sails.every(Number.isFinite) && f.field.every(Number.isFinite) && f.field.length === sim.nx * sim.nz * 4; out.furled = f.table.filter(e => e.furled).length; sim.pause(false); await new Promise(r => setTimeout(r, 1000)); out.resumed = sim.curr.t - f.t; out.error = sim.error; sim.dispose();
+} catch (e) { out.error = String(e && e.stack || e); } out.done = true;
+</script>

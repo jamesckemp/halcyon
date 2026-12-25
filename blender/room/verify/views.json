@@ -1,0 +1,4 @@
+[{"name":"def","set":"far","pos":[30,55,330],"tgt":[0,8,0],"fov":28,"w":960,"h":540,"near":true,"hide":[]},
+ {"name":"win","set":"far","pos":[0,0,0],"tgt":[-600,500,-900],"fov":80,"w":960,"h":540,"near":true,"hide":["stand","cork","neckcord"]},
+ {"name":"rgt","set":"far","pos":[0,0,0],"tgt":[900,60,500],"fov":70,"w":960,"h":540,"near":true,"hide":["stand","cork","neckcord"]},
+ {"name":"env","set":"env","pos":[0,0,0],"tgt":[330,60,-300],"fov":70,"w":960,"h":540,"near":false,"hide":["stand","cork","neckcord"]}]

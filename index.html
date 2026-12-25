@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Halcyon, a ship in a bottle</title>
+<meta name="claude:search" content="A photorealistic 3D ship in a bottle on a sea captain's desk. A three-masted clipper floats on a simulated miniature sea; choose the weather (calm, trade wind, fog, rain, tempest, snow) and the waves, sails, light and sound respond. Drag to look round, scroll to lean in, tap the glass. An interactive WebGL scene, diorama or desk ornament.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+<canvas id="gl" tabindex="0" aria-label="A clipper ship afloat in a glass bottle on a desk. Drag to look around, scroll to move closer, click the glass to tap it."></canvas>
+<div id="veil"><p id="loadname">Halcyon</p><p id="loadmsg" role="status">Unpacking the ship</p><div id="bar"><i></i></div></div>
+<div id="ui">
+  <header><h1>Halcyon</h1><p id="log"></p></header>
+  <nav id="tools" aria-label="View and sound">
+    <div id="views" role="group" aria-label="Where to look"></div>
+    <button id="sound" aria-pressed="false">Sound</button>
+    <button id="hold" aria-pressed="false">Hold still</button>
+  </nav>
+  <fieldset id="glass"><legend>Weather</legend><div id="scale"></div><div id="ticks" aria-hidden="true"><b id="needle"></b></div></fieldset>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

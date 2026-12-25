@@ -1,0 +1,188 @@
+import { CONST, BOTTLE, ENV, LIGHTS, WATER, ROOM, TRACE } from './lib.js';
+const J = (...a) => a.join('\n');
+
+/* ---------- water surface seen from above, inside the bottle ---------- */
+export const waterVert = J(CONST, BOTTLE, /* glsl */`
+uniform sampler2D tH;uniform mat4 uVPc;out vec3 vP;out float vWall;
+float halfW(float x,float y){float r;if(x<XB+HEEL){float a=(XB+HEEL-x);r=RI-HEEL+sqrt(max(HEEL*HEEL-a*a,0.));}else{float dr;r=rInner(x,dr);}return sqrt(max(r*r-sq(y-AY),0.));}
+void main(){float x=mix(XB+.02,93.,position.x);float s=position.y*2.-1.;s=sign(s)*(1.-pow(1.-abs(s),1.6));
+ float z=0.,y=0.;for(int i=0;i<2;i++){float w=halfW(x,y);z=s*w;y=textureLod(tH,wuv(vec2(x,z)),0.).x;}
+ float w=halfW(x,y);float d=w-abs(z);y+=MEN*exp(-d/MENW);w=halfW(x,y);z=clamp(z,-w,w);
+ vP=vec3(x,y,z);vWall=d;gl_Position=uVPc*vec4(vP,1.);}`);
+
+const SEA = J('in vec3 vP;in float vWall;out vec4 o;', CONST, BOTTLE, ENV, LIGHTS, WATER, ROOM, TRACE, /* glsl */`
+uniform sampler2D tC2,tRefl,tFoamTex,tVelF,tRing,tBody;uniform float uL2,uRain,uCloud,uWindS,uPix;uniform vec3 uCloudCol;uniform vec2 uWindV;uniform vec2 uRes;uniform mat4 uVPR;
+// sea slopes are Gaussian (Cox & Munk), so the glint has no long tail
+float D_BECK(float nh,float a){float c=max(nh*nh,1e-4),a2=a*a;return exp((c-1.)/(c*a2))/(PI*a2*c*c);}
+// normal of the sea at this pixel: solver + ripples + rain rings + the climb up the glass
+vec3 seaNormal(vec3 V,float dist,out vec4 h,out float rough2,out vec3 rr,out vec4 fm){
+ h=hAt(vP.xz);vec2 sl=h.yz;float px=dist*uPix;
+ vec4 c2=texture(tC2,vP.xz/uL2);{vec2 q=mat2(.8,.6,-.6,.8)*vP.xz;vec4 e=texture(tC2,q/(uL2*1.618)+.37);vec2 g=vec2(.8*e.y+.6*e.z,-.6*e.y+.8*e.z);c2=vec4(0.,c2.yz*.76+g*.65,c2.w*.5776+e.w*.4225+2.*.76*.65*dot(c2.yz,g));} // two scales at an angle hide the tile
+ float gust=.35+1.1*saturate(vnoise2((vP.xz-uWindV*uTime*.55)/15.));
+ rough2=max(c2.w-dot(c2.yz,c2.yz),0.)*gust*gust+.0011*min(uWindS,16.)*gust;sl+=c2.yz*gust;
+ rr=vec3(0.);if(uRain>.01){rr=texture(tRing,vP.xz/16.).xyz;sl+=rr.xy*smoothstep(.6,.1,px);rough2+=.02*uRain*smoothstep(.1,.6,px);}
+ float men=MEN/MENW*exp(-vWall/MENW);sl+=vec2(0.,sign(vP.z))*men;
+ fm=texture(tFoam,wuv(vP.xz));sl*=1.-.35*saturate(fm.y); // foam film flattens the ripples
+ vec3 N=normalize(vec3(-sl.x,1.,-sl.y));if(dot(N,-V)<.02)N=normalize(N-V*(dot(N,V)+.03));return N;}
+`);
+/* the light coming up out of the water, traced at half size: it is soft by nature */
+export const seaBodyFrag = J(SEA, /* glsl */`
+void main(){vec3 V=normalize(vP-uCam);vec4 h,fm;float r2;vec3 rr;vec3 N=seaNormal(V,length(vP-uCam),h,r2,rr,fm);
+ o=vec4(traceWater(vP-vec3(0.,.02,0.),refract(V,N,1./IOR_W),hash12(gl_FragCoord.xy)),1.);}`);
+export const waterFrag = J(SEA, /* glsl */`
+void main(){
+ vec3 V=normalize(vP-uCam);float dist=length(vP-uCam);float rnd=ign(gl_FragCoord.xy);
+ vec4 h,fm;float rough2;vec3 rr;vec3 N=seaNormal(V,dist,h,rough2,rr,fm);float px=dist*uPix;
+ float c=saturate(dot(N,-V));float F=fresnel(max(c,.001),1.,IOR_W);float a2=clamp(rough2+.00008,0.,.3);F=mix(F,F*.82,saturate(a2*4.));
+ // reflection
+ vec3 R=reflect(V,N);if(R.y<.01)R=normalize(vec3(R.x,.01+abs(R.y)*.3,R.z));
+ float lod=clamp(.5*log2(a2*4096.*2.),0.,7.);
+ vec3 sky=panoLod(tPano,normalize(boxProject(vP,R)),lod);sky=mix(sky,uCloudCol,uCloud*smoothstep(-.05,.35,R.y));
+ float tShip=clamp(sdHull(vP+R*2.)+3.,2.,26.);vec3 Q=vP+R*tShip;vec4 q=uVPR*vec4(Q.x,-Q.y,Q.z,1.);vec2 ruv=q.xy/q.w*.5+.5;
+ vec4 rs=textureLod(tRefl,ruv,clamp(log2(1.+sqrt(a2)*tShip*3./max(px*2.,.01)),0.,5.));vec2 ed=smoothstep(vec2(0.),vec2(.04),ruv)*smoothstep(vec2(0.),vec2(.04),1.-ruv);rs*=ed.x*ed.y;
+ vec3 refl=sky*(1.-rs.a)+rs.rgb;
+ // sun glint with facet roughness
+ float sh=shadowA(vP+N*.3,rnd);float al=sqrt(max(a2,.0006));
+ vec3 H=normalize(uDirA-V);float nl=saturate(dot(N,uDirA));float gl=D_BECK(saturate(dot(N,H)),max(al,.03))*V_Smith(max(c,.05),max(nl,.01),max(al,.03))*nl*fresnel(saturate(dot(H,-V)),1.,IOR_W);
+ refl+=0.;vec3 glint=uColA*min(gl,60.)*sh*.8;
+ vec3 Hb=normalize(uDirB-V);float nb=saturate(dot(N,uDirB));glint+=uColB*min(D_BECK(saturate(dot(N,Hb)),max(al,.05))*V_Smith(max(c,.05),max(nb,.01),max(al,.05))*nb*fresnel(saturate(dot(Hb,-V)),1.,IOR_W),40.)*shadowB(vP+N*.3,rnd);
+ vec3 fl=uFlashPos-vP;vec3 Hf=normalize(normalize(fl)-V);glint+=uFlashCol/(dot(fl,fl)+200.)*D_GGX(saturate(dot(N,Hf)),.12)*.05;
+ // refraction into the body
+ vec4 bd=textureLod(tBody,gl_FragCoord.xy/uRes,0.);vec3 body=bd.rgb/max(bd.a,.02);
+ // light leaking through thin crests
+ float back=pow(saturate(dot(normalize(vec3(V.x,0.,V.z)+N*.25),normalize(vec3(uDirA.x,.12,uDirA.z)))),3.);
+ body+=uSigS/(uSigA+uSigS*.4)*uColA*.11*back*saturate(h.x*.55+.15)*saturate(length(h.yz)*2.2)*sh;
+ vec3 col=mix(body,refl,F)+glint;
+ // foam: advected coverage broken up by a cellular bubble raft pattern that rides with the water
+ vec2 vel=texture(tVelF,wuv(vP.xz)).yz;float ph=fract(uTime*.35),pa=fract(uTime*.35+.5);vec2 f0=vP.xz-vel*(ph-.5)*2.,f1=vP.xz-vel*(pa-.5)*2.+7.7;float wA=abs(ph-.5)*2.;
+ vec3 ft=mix(texture(tFoamTex,f0/9.).rgb,texture(tFoamTex,f1/9.).rgb,wA);vec3 fd=mix(texture(tFoamTex,f0/2.3).rgb,texture(tFoamTex,f1/2.3).rgb,wA);
+ float cov=saturate(fm.x*1.25);float pat=ft.r*.62+fd.r*.38;float fo=smoothstep(1.-cov*1.08,1.25-cov*.85,pat+cov*.12);
+ float lace=smoothstep(.62,.95,1.-abs(ft.g-.0)*1.25)*smoothstep(.02,.55,fm.y)*(.35+.65*fd.g);fo=max(fo,lace*.65*saturate(fm.y*1.4));
+ fo=max(fo,smoothstep(.35,.0,vWall)*saturate(uWindS/14.)*.35*ft.r);
+ fo=saturate(fo+rr.z*.5);
+ if(fo>.002){vec3 Nf=normalize(vec3(-h.y-(ft.b-.5)*.9,1.,-h.z-(fd.b-.5)*.9));vec3 al2=vec3(.86,.89,.9);vec3 e=irradiance(Nf)*(1.-.5*uCloud)+uCloudCol*uCloud*.9+uColA*saturate(dot(Nf,uDirA)*.8+.2)*sh+uColB*saturate(dot(Nf,uDirB)*.8+.2)*shadowB(vP+N*.3,rnd);
+  e+=uFlashCol*saturate(dot(Nf,normalize(fl)))/(dot(fl,fl)+200.);col=mix(col,al2*e/PI,fo*.94);}
+ o=vec4(col,1.);}`);
+
+export const ringFrag = J('in vec2 vUv;out vec4 o;uniform float uRain,uTime;', CONST, /* glsl */`
+vec3 rings(vec2 p,float t){vec2 n=vec2(0.);float f=0.;for(int k=0;k<3;k++){float cells=k==0?8.:k==1?5.:4.;float sc=16./cells;vec2 q=p/sc;vec2 c=floor(q);
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=c+vec2(i,j);vec2 m=mod(g,cells)+float(k)*17.;vec2 h=hash22(m+float(k)*91.);float ph=t*(1.1+h.x*.5)+h.y*7.;float cyc=mod(floor(ph),977.);vec2 h2=hash22(m+cyc*13.7);if(h2.x>uRain*.85)continue;
+   vec2 d=(q-g-.2-.6*hash22(m+cyc*3.1))*sc;float r=length(d),a=fract(ph);float R=a*1.25;float w=exp(-sq((r-R)/.085))*(1.-a)*(1.-a);n+=d/max(r,.01)*w*cos((r-R)*38.)*.55;f+=exp(-sq(r/.12))*exp(-a*18.);}}return vec3(n,f);}
+void main(){o=vec4(rings(vUv*16.,uTime),1.);}`);
+/* beads of condensation on a 19.2 u tile: slope, the wetness at which the bead appears, inside flag */
+export const beadFrag = J('in vec2 vUv;out vec4 o;', CONST, /* glsl */`
+// signed slope of a flattened cap with a hanging lower edge; whichever bead stands highest wins, so none is cut by its cell
+void main(){o=vec4(0.,0.,1.,0.);float top=0.;for(int k=0;k<3;k++){float cells=k==0?9.:k==1?18.:36.;vec2 q=vUv*cells;vec2 cc=floor(q);
+ for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 g=cc+vec2(i,j);vec2 m=mod(g,cells);vec2 h=hash22(m+float(k)*37.);if(h.x>.8)continue;vec2 cp=g+.15+.7*hash22(m*1.7+5.3+float(k));float rr=(.10+.24*h.y*h.y);
+  vec2 d=(q-cp)/rr;float a=atan(d.x,d.y);d*=1.+.10*sin(a*2.+h.x*40.)+.06*sin(a*3.+h.y*50.);d.x*=.92+.16*h.y;float l=length(d);if(l>=1.)continue;float ht=sqrt(1.-l*l)*rr/cells;if(ht>top){top=ht;float e=l/sqrt(max(1.-l*l,.16));o=vec4(d/max(l,1e-3)*e*.42,h.x*1.25,smoothstep(1.,.9,l));}}}}`);
+
+/* ---------- the glass ---------- */
+export const glassVert = /* glsl */`uniform mat4 uVPc;out vec3 vP;void main(){vP=position;gl_Position=uVPc*vec4(position,1.);}`;
+export const glassFrag = J('in vec3 vP;out vec4 o;', CONST, BOTTLE, ENV, LIGHTS, WATER, ROOM, TRACE, /* glsl */`
+uniform sampler2D tInt,tIntD,tVol,tDust,tBead;uniform mat4 uIVP,uVPg;uniform vec2 uRes;uniform float uWet,uFrost;uniform vec3 uGlassAbs;
+vec3 wpos(vec2 uv,float z){vec4 q=uIVP*vec4(vec3(uv,z)*2.-1.,1.);return q.xyz/q.w;}
+vec2 proj(vec3 p){vec4 q=uVPg*vec4(p,1.);return q.xy/q.w*.5+.5;}
+
+vec3 envRefl(vec3 p,vec3 d,float lod){if(d.y<-.002){float t=(DESKY-p.y)/d.y;vec3 X=p+d*t;if(X.x>uDeskRect.x&&X.x<uDeskRect.z&&X.z>uDeskRect.y&&X.z<uDeskRect.w){vec2 uv=(X.xz-uDeskMap.xy)/uDeskMap.zw;vec2 e=smoothstep(vec2(0.),vec2(.06),uv)*smoothstep(vec2(0.),vec2(.06),1.-uv);
+   return mix(panoLod(tPano,d,lod),textureLod(tDesk,uv,lod).rgb,e.x*e.y);}}
+ return panoLod(tPano,normalize(boxProject(p,d)),lod);}
+const float GUARD=1.07;vec2 mir(vec2 u){return clamp(1.-abs(1.-abs(u)),vec2(.001),vec2(.999));} // rays bent past the frame edge see the scene folded back, not a smeared border
+vec4 interior(vec3 Q,vec3 d,out vec3 X){vec2 uv=(gl_FragCoord.xy/uRes-.5)/GUARD+.5;float far=exitInner(Q,d);X=Q+d*far;vec4 c=vec4(0.);vec2 u1=uv;
+ for(int i=0;i<3;i++){float z=textureLod(tIntD,u1,0.).r;float dist=far;if(z<.99999){vec3 X0=wpos(u1,z);dist=min(dot(X0-Q,d),far);if(dist<0.)dist=far;}X=Q+d*dist;u1=proj(X);}
+ 
+ // where the ray dips under the sea right behind the glass the raster is a hair off: solve that hit exactly
+ if(d.y<0.&&Q.y<9.){float a=0.,b=-1.;float w0=etaAt(Q.xz);for(int i=1;i<=10;i++){float t=.02+.055*float(i*i);vec3 q=Q+d*t;float wall=max(-sdInner(q),0.);if(q.y<etaAt(q.xz)+MEN*exp(-wall/MENW)){b=t;break;}a=t;}
+  if(b>0.){for(int i=0;i<5;i++){float m=.5*(a+b);vec3 q=Q+d*m;float wall=max(-sdInner(q),0.);if(q.y<etaAt(q.xz)+MEN*exp(-wall/MENW))b=m;else a=m;}X=Q+d*b;u1=proj(X)-vec2(0.,1.5/uRes.y);for(int i=0;i<4;i++){if(textureLod(tInt,u1,0.).a>.98)break;u1.y-=1.5/uRes.y;}}}
+ u1=mir(u1);c=textureLod(tInt,u1,0.);vec4 v=textureLod(tVol,u1,0.);c.rgb=c.rgb*v.a+v.rgb*1.;c.a=1.-(1.-c.a);return vec4(c.rgb,c.a);}
+float volT(vec3 X){return textureLod(tVol,mir(proj(X)),0.).a;}
+vec3 glassSpec(vec3 N,vec3 V,float a){vec3 r=vec3(0.);vec3 H=normalize(uDirA-V);r+=uColA*min(D_GGX(saturate(dot(N,H)),a)*V_Smith(max(dot(N,-V),.05),max(dot(N,uDirA),.01),a)*saturate(dot(N,uDirA))*fresnel(saturate(dot(H,-V)),1.,IOR_G),400.);
+ H=normalize(uDirB-V);r+=uColB*min(D_GGX(saturate(dot(N,H)),a*1.6)*V_Smith(max(dot(N,-V),.05),max(dot(N,uDirB),.01),a)*saturate(dot(N,uDirB))*fresnel(saturate(dot(H,-V)),1.,IOR_G),200.);return r;}
+void main(){
+ vec3 V=normalize(vP-uCam);vec3 N0=nOuter(vP);if(dot(N0,V)>0.)discard;float rnd=ign(gl_FragCoord.xy);
+ {float zr=textureLod(tRoomDepth,gl_FragCoord.xy/uRes,0.).r;if(zr<gl_FragCoord.z-1e-6)discard;}
+ vec3 N=normalize(N0+wob(vP,.0055,1.)+wob(vP+31.,.0022,3.1));if(dot(N,V)>-.004)N=normalize(N-V*(dot(N,V)+.01));
+ float c=-dot(N,V);float F=fresnel(c,1.,IOR_G);
+ // surface film: fine dust on the shoulders of the glass, faint finger smears
+ vec2 du=vec2(vP.x*.02,atan(vP.z,vP.y-AY)*.9);vec3 ds=texture(tDust,du).rgb;float up=saturate(N0.y);
+ float dust=ds.r*(.25+.75*up)*.05+ds.g*.05*smoothstep(.2,.9,up);float smear=ds.b;
+ vec3 R=reflect(V,N);vec3 refl=envRefl(vP,R,smear*2.2);
+ vec3 L=refl*F+glassSpec(N,V,.012)*1.+glassSpec(N,V,.16)*smear*.18;
+ vec3 T=vec3(1.-F);
+ vec3 g=refract(V,N,1./IOR_G);float ti=hitInner(vP+g*.01,g);
+ if(ti<0.){ // ray runs entirely through the wall
+  vec3 p=vP,d=g;vec3 acc=vec3(0.);
+  for(int i=0;i<4;i++){float t=exitOuter(p+d*.02,d);p+=d*(t+.02);T*=exp(-uGlassAbs*t);vec3 M=nOuter(p);float k=dot(M,d);float f=fresnel(max(k,0.),IOR_G,1.);
+   if(f<.999)acc+=T*(1.-f)*roomColor(p,refract(d,-M,IOR_G),.5);T*=f;if(T.g<.02)break;d=reflect(d,-M);p-=M*.03;
+   float s=hitInner(p+d*.05,d);if(s>=0.){acc+=T*irradiance(d)/PI*.8;break;}}
+  L+=acc;o=vec4(mix(L,irradiance(N0)/PI+uColA*saturate(dot(N0,uDirA))/PI,dust),1.);return;}
+ vec3 Q=vP+g*ti;T*=exp(-uGlassAbs*ti);vec3 Ni=normalize(nInner(Q)+wob(Q+57.,.008,1.3)+wob(Q+11.,.003,4.));
+ float wl=etaAt(Q.xz*vec2(1.,.995))+MEN;bool dry=step(Q.x,XB+1.)>0.;
+ float dy=Q.y-wl;
+ if(dy<0.&&Q.x<92.){ // glass to water: almost index matched
+  float cw=max(dot(-Ni,g),.001);float Fw=fresnel(cw,IOR_G,IOR_W);vec3 d=refract(g,Ni,IOR_G/IOR_W);if(dot(d,d)<.5)d=g;
+  L+=T*Fw*envRefl(Q,reflect(V,Ni),1.)*(1.-F);
+  vec3 w=traceWater(Q-Ni*.02,normalize(d),hash12(gl_FragCoord.xy));
+  float line=smoothstep(-.32,-.02,dy);w=mix(w,w*.45+.25*envRefl(Q,normalize(vec3(V.x,.6,V.z)),4.),line*.7);
+  L+=T*(1.-Fw)*w;
+ }else{
+  // beads and runs of water on the inside of the wall
+  vec3 nd=Ni;float bead=0.;
+  if(uWet>.01){vec2 p=vec2(Q.x,atan(Q.z,Q.y-AY)*RI)/19.2;vec4 bt=textureLod(tBead,p,0.);float keep=step(bt.b*1.004,uWet*(.55+.3*saturate(1.-dy/14.)));if(bt.a>.01&&keep>0.){vec2 gr=bt.rg*bt.a;vec3 tx=vec3(1,0,0),ty=normalize(cross(Ni,tx));nd=normalize(Ni+(tx*gr.x+ty*gr.y)*.85);bead=1.;}}
+  float ci=max(dot(-nd,g),0.);float Fi=fresnel(ci,IOR_G,1.);vec3 r2=reflect(g,nd);
+  // first inner reflection, returned through the outer skin
+  {vec3 e=reflect(V,normalize(mix(N,nd,1.)));L+=T*Fi*(1.-F)*envRefl(Q,e,.6)*.96+T*Fi*glassSpec(nd,V,.02)*2.;}
+  if(Fi>.999){float t=exitOuter(Q,r2);vec3 p=Q+r2*t;vec3 M=nOuter(p);vec3 x=refract(r2,-M,IOR_G);if(dot(x,x)<.5)x=reflect(r2,-M);L+=T*exp(-uGlassAbs*t)*roomColor(p,normalize(x),1.);}
+  else{vec3 d=normalize(refract(g,nd,IOR_G));vec3 X;vec4 I=interior(Q,d,X);vec3 Ti=T*(1.-Fi);
+   vec3 Lin=I.rgb;
+   if(I.a<.995){ // out through the far wall
+    float t=exitInner(Q,d);vec3 W=Q+d*t;vec3 Nw=normalize(nInner(W)+wob(W+57.,.008,1.3));vec3 far=vec3(0.);float vt=volT(X);
+    float k=max(dot(Nw,d),0.);float Fw=fresnel(k,1.,IOR_G);vec3 g2=refract(d,-Nw,1./IOR_G);float t2=exitOuter(W+Nw*.01,g2);vec3 W2=W+g2*t2;vec3 M=nOuter(W2);float k2=max(dot(M,g2),0.);float F2=fresnel(k2,IOR_G,1.);
+    vec3 gl=exp(-uGlassAbs*t2);
+    if(F2<.999)far+=(1.-Fw)*(1.-F2)*gl*roomColor(W2,refract(g2,-M,IOR_G),0.);
+    else far+=(1.-Fw)*gl*gl*envRefl(W2,reflect(d,-M),2.);
+    // reflections off both skins of the far wall (concave: inverted window)
+    vec3 rw=reflect(d,-Nw);far+=Fw*envRefl(W,rw,.8);vec3 rm=reflect(d,-M);far+=(1.-Fw)*(1.-Fw)*F2*gl*gl*envRefl(W,rm,.8)*step(F2,.999);
+    vec3 Hw=normalize(uDirA-d);far+=uColA*min(D_GGX(saturate(dot(-Nw,Hw)),.03),300.)*.04*.25*step(0.,dot(-Nw,uDirA))*0.;
+    Lin+=(1.-I.a)*vt*far;}
+   L+=Ti*Lin;
+   // contact line: the meniscus is a tiny cylindrical lens
+   float line=exp(-sq((dy-.10)/.13));L=mix(L,L*.35+T*.55*envRefl(Q,normalize(vec3(V.x*.3,1.,V.z*.3)),4.),line*.65);
+  }
+ }
+ vec3 dl=irradiance(N0)/PI*.7+uColA*(saturate(dot(N0,uDirA))*.5+.5*pow(saturate(dot(V,uDirA)),4.)*2.)/PI+uColB*saturate(dot(N0,uDirB))/PI;
+ L=mix(L,dl,saturate(dust));
+ o=vec4(L,1.);}`);
+
+/* ---------- light through the bottle onto the desk (photon mesh) ---------- */
+export const photonVert = J(CONST, BOTTLE, /* glsl */`
+uniform sampler2D tH;uniform vec3 uL;uniform vec3 uLPos;uniform float uPoint;uniform float uIor;uniform vec4 uMap;uniform vec3 uCx,uAx,uAy;uniform vec3 uSig;uniform vec3 uGA;uniform mat4 uShM;
+out vec2 v0;out vec2 v1;out float vW;out vec3 vS;
+float eta(vec2 xz){return textureLod(tH,wuv(xz),1.).x;}
+void main(){vec3 tgt=uCx+uAx*position.x+uAy*position.y;vec3 o,d;if(uPoint>.5){o=uLPos;d=normalize(tgt-o);}else{d=-uL;o=tgt+uL*220.;}
+ vec3 X0=o+d*((DESKY-o.y)/d.y);float w=1.;vec3 p=o;vec3 dir=d;vec3 mid=tgt;float ior=uIor;
+ float t=hitOuter(o,d);
+ if(t>0.){p=o+d*t;vec3 N=nOuter(p);float c=max(-dot(N,d),0.);w*=1.-fresnel(c,1.,ior);dir=refract(d,N,1./ior);float ti=hitInner(p+dir*.01,dir);
+  if(ti<0.){float tt=exitOuter(p+dir*.02,dir);p+=dir*tt;w*=exp(-uGA.g*tt);vec3 M=nOuter(p);vec3 q=refract(dir,-M,ior);if(dot(q,q)<.5)w=0.;else{w*=1.-fresnel(max(dot(M,dir),0.),ior,1.);dir=q;}}
+  else{p+=dir*ti;w*=exp(-uGA.g*ti);vec3 Ni=nInner(p);bool wet=p.y<eta(p.xz);float n2=wet?1.333:1.;w*=1.-fresnel(max(-dot(Ni,dir),0.),ior,n2);vec3 q=refract(dir,Ni,ior/n2);if(dot(q,q)<.5){w=0.;q=dir;}dir=q;mid=p+dir*30.;
+   for(int b=0;b<3;b++){if(w<.004)break;float te=exitInner(p,dir);
+    if(!wet){float ts=-1.;if(dir.y<0.){float a=0.;float st=te/14.;for(int i=0;i<14;i++){float tn=a+st;vec3 r=p+dir*tn;if(r.y<eta(r.xz)){float lo=a,hi=tn;for(int j=0;j<6;j++){float m=.5*(lo+hi);vec3 e=p+dir*m;if(e.y<eta(e.xz))hi=m;else lo=m;}ts=.5*(lo+hi);break;}a=tn;}}
+      if(ts>0.){p+=dir*ts;vec4 h=textureLod(tH,wuv(p.xz),1.);vec3 n=normalize(vec3(-h.y,1.,-h.z));mid=p;w*=1.-fresnel(max(-dot(n,dir),0.),1.,1.333);dir=refract(dir,n,1./1.333);wet=true;p.y-=.02;continue;}}
+    else{float ts=-1.;if(dir.y>0.){float a=0.;float st=te/10.;for(int i=0;i<10;i++){float tn=a+st;vec3 r=p+dir*tn;if(r.y>eta(r.xz)){ts=a+st*.5;break;}a=tn;}}
+      if(ts>0.){p+=dir*ts;w*=exp(-uSig.g*ts);vec4 h=textureLod(tH,wuv(p.xz),1.);vec3 n=normalize(vec3(-h.y,1.,-h.z));vec3 r=refract(dir,-n,1.333);if(dot(r,r)<.5){dir=reflect(dir,-n);p.y-=.03;}else{dir=r;wet=false;p.y+=.03;}continue;}
+      w*=exp(-uSig.g*te);}
+    p+=dir*te;vec3 M=nInner(p);vec3 r=refract(dir,-M,(wet?1.333:1.)/ior);if(dot(r,r)<.5){w=0.;break;}float tg=exitOuter(p+M*.01,r);p+=r*tg;w*=exp(-uGA.g*tg);vec3 O=nOuter(p);vec3 z=refract(r,-O,ior);if(dot(z,z)<.5){w=0.;break;}w*=1.-fresnel(max(dot(O,r),0.),ior,1.);dir=z;break;}
+  }}
+ if(dir.y>-.02){w=0.;dir.y=-.02;}
+ vec3 X=p+dir*((DESKY-p.y)/dir.y);if(uPoint>.5){float a=length(X-uLPos),b=length(X0-uLPos);w*=pow(a/b,3.);}
+ v0=X0.xz;v1=X.xz;vW=w;vec4 s=uShM*vec4(mid,1.);vS=s.xyz*.5+.5;vec2 cc=(X.xz-uMap.xy)/uMap.zw*2.-1.;gl_Position=vec4(clamp(cc,-8.,8.),0.,1.);}`);
+export const photonFrag = J('in vec2 v0;in vec2 v1;in float vW;in vec3 vS;out vec4 o;uniform vec3 uMask;uniform highp sampler2DShadow tSh;', /* glsl */`
+void main(){vec2 a=dFdx(v0),b=dFdy(v0),c=dFdx(v1),d=dFdy(v1);float r=abs(a.x*b.y-a.y*b.x)/max(1e-7,abs(c.x*d.y-c.y*d.x));
+ float s=0.;for(int i=0;i<9;i++){vec2 e=vec2(i%3-1,i/3-1)*.0012;s+=texture(tSh,vec3(vS.xy+e,vS.z-.002));}s/=9.;if(any(lessThan(vS.xy,vec2(0.)))||any(greaterThan(vS.xy,vec2(1.))))s=1.;
+ o=vec4(uMask*min(r,14.)*vW*s,1.);}`);
+
+/* ---------- PBR for ship, sails, ropes, room ---------- */
+export const PBR = /* glsl */`
+vec3 perturb(vec3 N,vec3 P,vec2 uv,vec3 m,float k){vec3 q0=dFdx(P),q1=dFdy(P);vec2 s0=dFdx(uv),s1=dFdy(uv);vec3 a=cross(q1,N),b=cross(N,q0);vec3 T=a*s0.x+b*s1.x,Bt=a*s0.y+b*s1.y;float d=max(dot(T,T),dot(Bt,Bt));float s=d==0.?0.:inversesqrt(d);m.xy*=k;return normalize(T*(m.x*s)+Bt*(m.y*s)+N*m.z);}
+vec3 directSpec(vec3 N,vec3 V,vec3 L,vec3 F0,float a){vec3 H=normalize(L-V);float nh=saturate(dot(N,H)),nv=max(dot(N,-V),1e-3),nl=saturate(dot(N,L)),vh=saturate(dot(H,-V));return (F0+(1.-F0)*pow(1.-vh,5.))*D_GGX(nh,a)*V_Smith(nv,nl,a)*nl;}
+`;
+export { J };

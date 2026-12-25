@@ -5,3 +5,6 @@ blender/**/cache
 blender/**/downloads
 *.blend1
 .DS_Store
+blender/ship/build
+blender/room/tex
+__pycache__

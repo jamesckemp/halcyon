@@ -1,0 +1,8 @@
+// node verify/run.mjs : serves the project root, renders the exported assets in three.js, dumps linear float images to cache/ver3_*.f32
+import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { chromium } from 'playwright-core';
+const H=path.dirname(fileURLToPath(import.meta.url)), ROOT=path.resolve(H,'../../..'), V=JSON.parse(fs.readFileSync(H+'/views.json')), T={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json','.webp':'image/webp','.glb':'model/gltf-binary'};
+const s=http.createServer((q,r)=>{const f=path.join(ROOT,decodeURIComponent(q.url.split('?')[0])); if(!f.startsWith(ROOT)||!fs.existsSync(f)){r.writeHead(404);return r.end();} r.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream'}); fs.createReadStream(f).pipe(r);}).listen(0,'127.0.0.1'); await new Promise(r=>s.once('listening',r));
+const b=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist']}), p=await b.newPage(); p.on('console',m=>console.log('console',m.text())); p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto(`http://127.0.0.1:${s.address().port}/blender/room/verify/index.html`); await p.waitForFunction('window.ready',null,{timeout:120000}); console.log(JSON.stringify(await p.evaluate('ready')));
+for(const v of V) for(const c of ['window','sun','lamp']){ const d=await p.evaluate(([c,v])=>shot(c,v.set,v.pos,v.tgt,v.fov,v.w,v.h,v.near,v.hide),[c,v]); fs.writeFileSync(`${H}/../cache/ver3_${v.name}_${c}.f32`,Buffer.from(d,'base64')); }
+await b.close(); s.close();

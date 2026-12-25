@@ -1,0 +1,10 @@
+// Frame cost at full resolution in the cases that matter: node tools/perf.mjs [WxH] [q] [weathers] [cases] [set json]
+// cases: rest (default view), turn (camera orbiting), ship, deck, water, change (weather blending). Physics runs in its worker and is not counted; the main-thread hand-over is.
+import { chromium } from 'playwright-core';
+const [s = '2560x1440', q = 'high', ws = 'breeze,storm', cs = 'rest,turn,ship,deck,water,change', set = '{}'] = process.argv.slice(2), [W, Hh] = s.split('x').map(Number);
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync'] }), p = await b.newPage({ viewport: { width: W, height: Hh } });
+for (const w of ws.split(',')) { await p.goto(`${process.env.URL_BASE || 'http://127.0.0.1:5178'}/?shot&dpr=1&w=${w}&q=${q}&set=${encodeURIComponent(set)}`); await p.waitForFunction(() => window.H?.ready, null, { timeout: 90000 });
+  const r = await p.evaluate(async cs => { await H.advance(1); const E = H.E, g = E.r.getContext(), px = new Uint8Array(4), out = {}; const sync = () => g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
+    const run = async (per, n) => { const t = performance.now(); for (let i = 0; i < n; i++) { per?.(i); H.frame(1 / 150); if (i % 4 === 3) sync(); } sync(); return (performance.now() - t) / n; };
+    for (const c of cs) { const V = H.VIEWS; H.ctl.jump(c === 'ship' ? V.Ship : c === 'deck' ? V.Deck : c === 'water' ? V.Waterline : V.Bottle); let per = null; if (c === 'turn') { const v = { ...V.Ship }; per = i => H.ctl.jump({ ...v, az: v.az + i * .4 }); } if (c === 'change') { const o = ['calm', 'storm']; let k = 0; per = i => { if (i % 60 === 0) H.setWeather(o[k++ % 2]); }; }
+      await run(per, 24); const m = []; for (let i = 0; i < 5; i++) { m.push(await run(per, 60)); await new Promise(r => setTimeout(r, 0)); } m.sort((x, y) => x - y); out[c] = m[2].toFixed(2) + 'ms ' + Math.round(1000 / m[2]) + 'fps'; } return out; }, cs.split(',')); console.log(w, q, s, JSON.stringify(r)); } await b.close();

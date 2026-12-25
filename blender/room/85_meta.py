@@ -1,0 +1,25 @@
+"""Stage 9c: lightmaps.json, panos.json, room.json (run after 70/80/81)."""
+import json,os,re
+H=os.path.dirname(os.path.abspath(__file__))+'/'; C=H+'cache/'; O=os.path.normpath(H+'../../public/assets/room')+'/'; L=json.load(open(C+'lm_enc.json')); P=json.load(open(C+'pano_enc.json')); M=json.load(open(C+'meta.json')); K=json.load(open(C+'calib.json')); w=lambda n,d:open(O+n,'w').write(json.dumps(d,indent=1))
+w('lightmaps.json',dict(
+ decode='E_over_pi = rgb*rgb*M   (linear; outgoing diffuse radiance = baseColor*(1-metalness)*E_over_pi)', uv='TEXCOORD_1 (three.js attribute "uv1"), one shared 4096 atlas for every node', orientation='row 0 of the image is v = 0 (glTF convention): three.js texture.flipY = false', colorSpace='data, NOT sRGB (NoColorSpace)', wrap='clamp', gutter='at least 6 px exact dilation, remaining gaps push-pull filled; mipmaps are safe down to about level 3',
+ maps={k:L[k] for k in ('window','sun','lamp')}, sunIndirect=dict(L['sunind'],note='bounce light only of the sun map, same UVs, 1024 px. direct = lm_sun - lm_sunind: shadow or caustic terms should only touch the direct part'),
+ occluders=dict(window='simple clear bottle, ~75 % transmission straight through',lamp='same clear bottle',sun='no bottle (runtime adds glass shadow and caustics)',always=['stand','cork','neckcord','all desk props']),
+ noLightmap=['lamp_flame'], receivers='baked as white Lambert on every mesh, metals included, so rgb is pure irradiance; metals have no diffuse term, use it only as an occlusion estimate for their reflections'))
+w('panos.json',dict(
+ decode='maxL = exp2(gain.r*log2(1+PEAK))-1 ; L = rgb*rgb*maxL   (linear radiance, both images are data, NOT sRGB)', projection='equirectangular, seen from the origin (still-water centre of the bottle)',
+ axis='dir = glTF/runtime direction. u = atan2(dir.z, dir.x)/(2*pi)+0.5 ; v = asin(dir.y)/pi+0.5 (v = 1 is the TOP row of the image, i.e. three.js equirectUv() with flipY = true). Image centre looks to +X, u grows towards +Z',
+ filtering='sample gain with bilinear filtering (it is half size and pre-dilated; rgb was computed against the bilinearly upsampled gain); wrapS = repeat', panos=P,
+ sets=dict(far='room only: desk, chart, stand, cork, neckcord and all props invisible to the camera but still blocking and bouncing light. Lamp geometry invisible, its light present',env='room + desk + chart + props + lamp; stand, cork, neckcord absent; no bottle'),
+ notes=['the sun disc is not in any pano (it is an analytic light: room.json lights.sun)','env_sun is clipped at 64 (glints only); env_lamp is clipped at 256, the real flame radiance is about %d: use an analytic light for its highlight'%round(K['lamp']),'components are unit strength: multiply by weather.js light.{window,sun,lamp} and add']))
+G=1.70; X0,X1,Z0,Z1=-1.935,-.175,.37,2.166; u=lambda v:round(v*900,1); k=.72; ly0,ly1=-1.45-(X1-X0)*k/2,-1.45+(X1-X0)*k/2; lx=-2.70+1.42-G
+bars=dict(cols=4,rowsPerSash=2,sashes=2,paneSize=[396,396],meetingRail=32.4,barWidth=21.6)
+w('room.json',dict(units='u (1 u = 1/900 m), glTF axes: +X right (bow / neck), +Y up, +Z towards the viewer; origin = still-water centre of the bottle',
+ lights=dict(sun=dict(direction=[-.62,.5,-.6],directionNormalized=[round(v/(.62**2+.5**2+.6**2)**.5,5) for v in(-.62,.5,-.6)],pointsTowards='the sun',angularDiameterDeg=.533,irradianceNormal=round(K['sun'],4),note='unit strength: a white Lambert card lying at the origin (normal +Y) reflects radiance 1.0 from the direct beam plus bounce; bottle volume x -70..146 receives the beam unobstructed: visible fraction %.3f'%M['sun_visible_fraction']),
+  window=dict(cardRadiance=.35,skyScale=round(K['window'],4),plane='z = -1530',corners=[[u(X0),u(Z0),-1530],[u(X1),u(Z0),-1530],[u(X1),u(Z1),-1530],[u(X0),u(Z1),-1530]],panes=bars),
+  lamp=dict(cardRadiance=.35,position=[330,130,-190],flameSize=[13.7,34.2,7.4],flameRadiance=round(K['lamp'],1),color=[1,.62,.26],note='baked warm bias; tint comes on top from weather.js',visibleFraction=M['lamp_visible_fraction'])),
+ windows=[dict(name='main',corners=[[u(X0),u(Z0),-1530],[u(X1),u(Z0),-1530],[u(X1),u(Z1),-1530],[u(X0),u(Z1),-1530]],panes=bars),dict(name='left',corners=[[u(lx),u(Z0),u(-ly0)],[u(lx),u(Z0),u(-ly1)],[u(lx),u(Z1),u(-ly1)],[u(lx),u(Z1),u(-ly0)]],panes=dict(bars,paneSize=[round(396*k,1),396]),note='second, smaller sash window in the left wall; part of the window component, gives the front fill')],
+ roomBox=dict(min=[-2430,-720,-1278],max=[2250,2340,2970],note='inner wall faces, for box-projected parallax of the far pano (capture point = origin)'),
+ desk=dict(min=[-720,-522],max=[720,378],axes='x,z',y=-32,edge='moulded, about 12 u'),chart=M['bounds']['chart'],bounds=M['bounds'],triangles=M['tris'],
+ camera=dict(contract=dict(position=[30,55,330],target=[0,8,0],fov=28),suggested=dict(position=[66,55,385],target=[36,8,0],fov=28,note='at 16:9 the contract framing crops the neck end (x > 147); this one shows cork and seal'))))
+print({f:os.path.getsize(O+f) for f in sorted(os.listdir(O))},'total MB',sum(os.path.getsize(O+f) for f in os.listdir(O))/1e6)

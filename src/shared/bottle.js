@@ -41,3 +41,5 @@ export function floorY(x, z) {
   const r = rInner(x), q = r * r - z * z;
   return q > 0 ? B.AXIS_Y - Math.sqrt(q) : NaN;
 }
+/** signed distance (approx.) to the outer skin, used by the camera */
+export function sdOuterJS(x, y, z) { const r = Math.hypot(y - B.AXIS_Y, z); if (x < B.XO_BASE) return Math.hypot(Math.max(0, r - B.RO), B.XO_BASE - x); if (x > B.X_LIP) return Math.hypot(Math.max(0, r - B.RO_LIP), x - B.X_LIP); return r - rOuter(x); }

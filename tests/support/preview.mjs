@@ -1,0 +1,33 @@
+// Tiny software renderer (z-buffer, 2x2 supersampling) for looking at the simulated sail plan without a GPU.
+import zlib from 'node:zlib';
+import fs from 'node:fs';
+const nrm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); }, X = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], D = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export class Canvas3 {
+  constructor(w, h, { eye, at, fov = 28, light = [0.45, 0.55, 0.7], bg = [205, 214, 222] }) { this.w = w * 2; this.h = h * 2; this.eye = eye; const f = nrm(at.map((v, i) => v - eye[i])), r = nrm(X(f, [0, 1, 0])); this.f = f; this.r = r; this.u = X(r, f); this.s = this.h / 2 / Math.tan(fov * Math.PI / 360); this.z = new Float32Array(this.w * this.h).fill(1e9); this.c = new Float32Array(this.w * this.h * 3); for (let i = 0; i < this.c.length; i++) this.c[i] = bg[i % 3]; this.L = nrm(light); }
+  proj(p) { const d = [p[0] - this.eye[0], p[1] - this.eye[1], p[2] - this.eye[2]], z = D(d, this.f); return [this.w / 2 + this.s * D(d, this.r) / z, this.h / 2 - this.s * D(d, this.u) / z, z]; }
+  tri(a, b, c, na, nb, nc, col, trans = 0) {
+    const A = this.proj(a), B = this.proj(b), C = this.proj(c); if (A[2] < 0.5 || B[2] < 0.5 || C[2] < 0.5) return; const ar = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); if (Math.abs(ar) < 1e-9) return;
+    const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(this.w - 1, Math.ceil(Math.max(A[0], B[0], C[0]))), y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(this.h - 1, Math.ceil(Math.max(A[1], B[1], C[1])));
+    const sh = n => { const l = D(nrm(n), this.L), v = D(nrm(n), nrm([this.eye[0] - a[0], this.eye[1] - a[1], this.eye[2] - a[2]])), same = l * v > 0; return 0.34 + 0.1 * Math.abs(n[1] / (Math.hypot(...n) || 1)) + (same ? 0.62 : 0.62 * trans) * Math.abs(l); }, sa = sh(na), sb = sh(nb), sc = sh(nc);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const px = x + 0.5, py = y + 0.5, w0 = ((B[0] - px) * (C[1] - py) - (B[1] - py) * (C[0] - px)) / ar, w1 = ((C[0] - px) * (A[1] - py) - (C[1] - py) * (A[0] - px)) / ar, w2 = 1 - w0 - w1; if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue; const z = 1 / (w0 / A[2] + w1 / B[2] + w2 / C[2]), k = y * this.w + x; if (z >= this.z[k]) continue; this.z[k] = z; const s = Math.min(1.12, w0 * sa + w1 * sb + w2 * sc); this.c[3 * k] = col[0] * s; this.c[3 * k + 1] = col[1] * s; this.c[3 * k + 2] = col[2] * s; } }
+  grid(v, o, nu, nv, col, { trans = 0.55, seams = 0 } = {}) { const P = (i, j) => { const k = o + 3 * (j * nu + i); return [v[k], v[k + 1], v[k + 2]]; }, N = []; for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = P(Math.max(0, i - 1), j), b = P(Math.min(nu - 1, i + 1), j), c = P(i, Math.max(0, j - 1)), d = P(i, Math.min(nv - 1, j + 1)); N.push(X([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [d[0] - c[0], d[1] - c[1], d[2] - c[2]])); }
+    for (let j = 0; j < nv - 1; j++) for (let i = 0; i < nu - 1; i++) { const k = j * nu + i, cc = seams && i % 2 ? col.map(q => q * 0.955) : col; this.tri(P(i, j), P(i + 1, j), P(i, j + 1), N[k], N[k + 1], N[k + nu], cc, trans); this.tri(P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), N[k + 1], N[k + nu + 1], N[k + nu], cc, trans); } }
+  tube(a, b, r, col) { const d = nrm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), u = nrm(X(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), w = X(d, u), n = 8; for (let k = 0; k < n; k++) { const t = q => { const c = Math.cos(q * 2 * Math.PI / n), s = Math.sin(q * 2 * Math.PI / n); return [u[0] * c + w[0] * s, u[1] * c + w[1] * s, u[2] * c + w[2] * s]; }, n0 = t(k), n1 = t(k + 1), pt = (p, m) => [p[0] + r * m[0], p[1] + r * m[1], p[2] + r * m[2]]; this.tri(pt(a, n0), pt(a, n1), pt(b, n0), n0, n1, n0, col); this.tri(pt(a, n1), pt(b, n1), pt(b, n0), n1, n1, n0, col); } }
+  /** 2x2 box-filtered 8-bit RGB */
+  pixels() { const W = this.w / 2, H = this.h / 2, o = new Uint8Array(W * H * 3); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) { let s = 0; for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) s += this.c[3 * ((2 * y + a) * this.w + 2 * x + b) + c]; o[3 * (y * W + x) + c] = Math.max(0, Math.min(255, s / 4)); } return { W, H, o }; }
+  save(file) { sheet([this], 1, file); }
+}
+export function writePNG(file, W, H, rgb) {
+  const raw = Buffer.alloc((W * 3 + 1) * H); for (let y = 0; y < H; y++) raw.set(rgb.subarray(y * W * 3, (y + 1) * W * 3), y * (W * 3 + 1) + 1);
+  const crcT = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; }), crc = b => { let c = ~0; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return ~c >>> 0; };
+  const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(8 + b.length); o.writeUInt32BE(d.length, 0); b.copy(o, 4); o.writeUInt32BE(crc(b), 4 + b.length); return o; }, ih = Buffer.alloc(13); ih.writeUInt32BE(W, 0); ih.writeUInt32BE(H, 4); ih[8] = 8; ih[9] = 2;
+  fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+/** contact sheet of equally sized canvases */
+export function sheet(list, cols, file) { const P = list.map(c => c.pixels()), { W, H } = P[0], rows = Math.ceil(P.length / cols), o = new Uint8Array(W * cols * H * rows * 3); P.forEach((p, i) => { const cx = (i % cols) * W, cy = Math.floor(i / cols) * H; for (let y = 0; y < H; y++) o.set(p.o.subarray(y * W * 3, (y + 1) * W * 3), 3 * ((cy + y) * W * cols + cx)); }); writePNG(file, W * cols, H * rows, o); }
+/** draws hull, spars and sails of a rig (ship-local) */
+export function drawShip(cv, rig, hull) {
+  const V = rig.writeVertices(new Float32Array(rig.length)); if (hull) for (let k = 0; k < hull.nt; k++) { const p = [0, 1, 2].map(i => { const a = hull.T[3 * k + i] * 3; return [hull.V[a], hull.V[a + 1], hull.V[a + 2]]; }), n = [hull.N[3 * k], hull.N[3 * k + 1], hull.N[3 * k + 2]]; cv.tri(...p, n, n, n, p[0][1] > 0.1 ? [60, 58, 60] : [130, 92, 66]); }
+  if (rig.masts) for (const m in rig.masts) cv.tube(rig.masts[m].a, rig.masts[m].b, 0.35, [150, 118, 84]);
+  rig.table.forEach((t, i) => { const s = rig.all[i]; if (s.type === 'flag') return cv.grid(V, t.offset, t.nu, t.nv, [190, 40, 40], { trans: 0.7 }); const K = s.K; if (s.type === 'square' || s.type === 'gaff') cv.tube(K.head[0], K.head[K.head.length - 1], 0.22, [140, 108, 76]); else cv.tube(K.top, K.tack, 0.05, [40, 36, 30]); cv.grid(V, t.offset, t.nu, t.nv, t.furled ? [170, 160, 140] : [236, 226, 204], { seams: 1 }); });
+}
