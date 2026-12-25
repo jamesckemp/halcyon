@@ -1,0 +1,38 @@
+{
+ "file": "hullsdf.bin",
+ "dtype": "float16",
+ "endian": "little",
+ "dims": [
+  144,
+  48,
+  48
+ ],
+ "order": "index = ix + nx*(iy + ny*iz) (x fastest, then y, then z)",
+ "min": [
+  -36,
+  -8,
+  -8
+ ],
+ "max": [
+  36,
+  8,
+  8
+ ],
+ "spacing": [
+  0.5034965034965035,
+  0.3404255319148936,
+  0.3404255319148936
+ ],
+ "samples": "node centred: x_i = min.x + i*spacing.x (first and last samples lie on the box faces)",
+ "units": "metres",
+ "sign": "negative inside the hull envelope",
+ "frame": "ship frame: x forward, y up from design waterline, z starboard",
+ "envelope": "outer shell + keel + stem + sternpost + rudder, closed at the weather decks (main deck, forecastle, poop); bulwarks, rails and everything above the decks are NOT part of the envelope",
+ "accuracy": "distance to a 50 mm surface sampling of the hull mesh; error < 0.04 m",
+ "range": [
+  -3.338,
+  11.989
+ ],
+ "insideFraction": 0.13812,
+ "insideVolumeFromField": 2673.8
+}

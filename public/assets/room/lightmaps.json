@@ -1,0 +1,58 @@
+{
+ "decode": "E_over_pi = rgb*rgb*M   (linear; outgoing diffuse radiance = baseColor*(1-metalness)*E_over_pi)",
+ "uv": "TEXCOORD_1 (three.js attribute \"uv1\"), one shared 4096 atlas for every node",
+ "orientation": "row 0 of the image is v = 0 (glTF convention): three.js texture.flipY = false",
+ "colorSpace": "data, NOT sRGB (NoColorSpace)",
+ "wrap": "clamp",
+ "gutter": "at least 6 px exact dilation, remaining gaps push-pull filled; mipmaps are safe down to about level 3",
+ "maps": {
+  "window": {
+   "file": "lm_window.webp",
+   "M": 0.8799999952316284,
+   "size": [
+    4096,
+    4096
+   ]
+  },
+  "sun": {
+   "file": "lm_sun.webp",
+   "M": 2.0299999713897705,
+   "size": [
+    4096,
+    4096
+   ]
+  },
+  "lamp": {
+   "file": "lm_lamp.webp",
+   "M": 3.0,
+   "size": [
+    4096,
+    4096
+   ]
+  }
+ },
+ "sunIndirect": {
+  "file": "lm_sunind.webp",
+  "M": 0.6299999952316284,
+  "size": [
+   1024,
+   1024
+  ],
+  "note": "bounce light only of the sun map, same UVs, 1024 px. direct = lm_sun - lm_sunind: shadow or caustic terms should only touch the direct part"
+ },
+ "occluders": {
+  "window": "simple clear bottle, ~75 % transmission straight through",
+  "lamp": "same clear bottle",
+  "sun": "no bottle (runtime adds glass shadow and caustics)",
+  "always": [
+   "stand",
+   "cork",
+   "neckcord",
+   "all desk props"
+  ]
+ },
+ "noLightmap": [
+  "lamp_flame"
+ ],
+ "receivers": "baked as white Lambert on every mesh, metals included, so rgb is pure irradiance; metals have no diffuse term, use it only as an occlusion estimate for their reflections"
+}

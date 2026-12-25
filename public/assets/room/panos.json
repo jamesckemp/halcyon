@@ -1,0 +1,95 @@
+{
+ "decode": "maxL = exp2(gain.r*log2(1+PEAK))-1 ; L = rgb*rgb*maxL   (linear radiance, both images are data, NOT sRGB)",
+ "projection": "equirectangular, seen from the origin (still-water centre of the bottle)",
+ "axis": "dir = glTF/runtime direction. u = atan2(dir.z, dir.x)/(2*pi)+0.5 ; v = asin(dir.y)/pi+0.5 (v = 1 is the TOP row of the image, i.e. three.js equirectUv() with flipY = true). Image centre looks to +X, u grows towards +Z",
+ "filtering": "sample gain with bilinear filtering (it is half size and pre-dilated; rgb was computed against the bilinearly upsampled gain); wrapS = repeat",
+ "panos": {
+  "far_window": {
+   "rgb": "pano_far_window.webp",
+   "gain": "pano_far_window_g.webp",
+   "PEAK": 7.949999809265137,
+   "size": [
+    4096,
+    2048
+   ],
+   "gainSize": [
+    2048,
+    1024
+   ]
+  },
+  "far_sun": {
+   "rgb": "pano_far_sun.webp",
+   "gain": "pano_far_sun_g.webp",
+   "PEAK": 6.840000152587891,
+   "size": [
+    4096,
+    2048
+   ],
+   "gainSize": [
+    2048,
+    1024
+   ]
+  },
+  "far_lamp": {
+   "rgb": "pano_far_lamp.webp",
+   "gain": "pano_far_lamp_g.webp",
+   "PEAK": 1.100000023841858,
+   "size": [
+    4096,
+    2048
+   ],
+   "gainSize": [
+    2048,
+    1024
+   ]
+  },
+  "env_window": {
+   "rgb": "pano_env_window.webp",
+   "gain": "pano_env_window_g.webp",
+   "PEAK": 7.949999809265137,
+   "size": [
+    4096,
+    2048
+   ],
+   "gainSize": [
+    2048,
+    1024
+   ]
+  },
+  "env_sun": {
+   "rgb": "pano_env_sun.webp",
+   "gain": "pano_env_sun_g.webp",
+   "PEAK": 64.0,
+   "size": [
+    4096,
+    2048
+   ],
+   "gainSize": [
+    2048,
+    1024
+   ]
+  },
+  "env_lamp": {
+   "rgb": "pano_env_lamp.webp",
+   "gain": "pano_env_lamp_g.webp",
+   "PEAK": 256.0,
+   "size": [
+    4096,
+    2048
+   ],
+   "gainSize": [
+    2048,
+    1024
+   ]
+  }
+ },
+ "sets": {
+  "far": "room only: desk, chart, stand, cork, neckcord and all props invisible to the camera but still blocking and bouncing light. Lamp geometry invisible, its light present",
+  "env": "room + desk + chart + props + lamp; stand, cork, neckcord absent; no bottle"
+ },
+ "notes": [
+  "the sun disc is not in any pano (it is an analytic light: room.json lights.sun)",
+  "env_sun is clipped at 64 (glints only); env_lamp is clipped at 256, the real flame radiance is about 4905: use an analytic light for its highlight",
+  "components are unit strength: multiply by weather.js light.{window,sun,lamp} and add"
+ ]
+}

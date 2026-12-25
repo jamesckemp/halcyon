@@ -1,0 +1,477 @@
+{
+ "units": "u (1 u = 1/900 m), glTF axes: +X right (bow / neck), +Y up, +Z towards the viewer; origin = still-water centre of the bottle",
+ "lights": {
+  "sun": {
+   "direction": [
+    -0.62,
+    0.5,
+    -0.6
+   ],
+   "directionNormalized": [
+    -0.62174,
+    0.50141,
+    -0.60169
+   ],
+   "pointsTowards": "the sun",
+   "angularDiameterDeg": 0.533,
+   "irradianceNormal": 6.7509,
+   "note": "unit strength: a white Lambert card lying at the origin (normal +Y) reflects radiance 1.0 from the direct beam plus bounce; bottle volume x -70..146 receives the beam unobstructed: visible fraction 1.000"
+  },
+  "window": {
+   "cardRadiance": 0.35,
+   "skyScale": 6.5683,
+   "plane": "z = -1530",
+   "corners": [
+    [
+     -1741.5,
+     333.0,
+     -1530
+    ],
+    [
+     -157.5,
+     333.0,
+     -1530
+    ],
+    [
+     -157.5,
+     1949.4,
+     -1530
+    ],
+    [
+     -1741.5,
+     1949.4,
+     -1530
+    ]
+   ],
+   "panes": {
+    "cols": 4,
+    "rowsPerSash": 2,
+    "sashes": 2,
+    "paneSize": [
+     396,
+     396
+    ],
+    "meetingRail": 32.4,
+    "barWidth": 21.6
+   }
+  },
+  "lamp": {
+   "cardRadiance": 0.35,
+   "position": [
+    330,
+    130,
+    -190
+   ],
+   "flameSize": [
+    13.7,
+    34.2,
+    7.4
+   ],
+   "flameRadiance": 4904.9,
+   "color": [
+    1,
+    0.62,
+    0.26
+   ],
+   "note": "baked warm bias; tint comes on top from weather.js",
+   "visibleFraction": 1.0
+  }
+ },
+ "windows": [
+  {
+   "name": "main",
+   "corners": [
+    [
+     -1741.5,
+     333.0,
+     -1530
+    ],
+    [
+     -157.5,
+     333.0,
+     -1530
+    ],
+    [
+     -157.5,
+     1949.4,
+     -1530
+    ],
+    [
+     -1741.5,
+     1949.4,
+     -1530
+    ]
+   ],
+   "panes": {
+    "cols": 4,
+    "rowsPerSash": 2,
+    "sashes": 2,
+    "paneSize": [
+     396,
+     396
+    ],
+    "meetingRail": 32.4,
+    "barWidth": 21.6
+   }
+  },
+  {
+   "name": "left",
+   "corners": [
+    [
+     -2682.0,
+     333.0,
+     1875.2
+    ],
+    [
+     -2682.0,
+     333.0,
+     734.8
+    ],
+    [
+     -2682.0,
+     1949.4,
+     734.8
+    ],
+    [
+     -2682.0,
+     1949.4,
+     1875.2
+    ]
+   ],
+   "panes": {
+    "cols": 4,
+    "rowsPerSash": 2,
+    "sashes": 2,
+    "paneSize": [
+     285.1,
+     396
+    ],
+    "meetingRail": 32.4,
+    "barWidth": 21.6
+   },
+   "note": "second, smaller sash window in the left wall; part of the window component, gives the front fill"
+  }
+ ],
+ "roomBox": {
+  "min": [
+   -2430,
+   -720,
+   -1278
+  ],
+  "max": [
+   2250,
+   2340,
+   2970
+  ],
+  "note": "inner wall faces, for box-projected parallax of the far pano (capture point = origin)"
+ },
+ "desk": {
+  "min": [
+   -720,
+   -522
+  ],
+  "max": [
+   720,
+   378
+  ],
+  "axes": "x,z",
+  "y": -32,
+  "edge": "moulded, about 12 u"
+ },
+ "chart": [
+  [
+   -478.54,
+   -31.97,
+   -314.11
+  ],
+  [
+   118.51,
+   -5.06,
+   170.18
+  ]
+ ],
+ "bounds": {
+  "books": [
+   [
+    -447.28,
+    -32.0,
+    -471.47
+   ],
+   [
+    -209.42,
+    71.86,
+    -291.21
+   ]
+  ],
+  "chart": [
+   [
+    -478.54,
+    -31.97,
+    -314.11
+   ],
+   [
+    118.51,
+    -5.06,
+    170.18
+   ]
+  ],
+  "compass": [
+   [
+    164.17,
+    -32.0,
+    -237.46
+   ],
+   [
+    251.69,
+    45.97,
+    -113.55
+   ]
+  ],
+  "cork": [
+   [
+    112.0,
+    2.6,
+    -11.52
+   ],
+   [
+    151.55,
+    27.36,
+    14.15
+   ]
+  ],
+  "desk": [
+   [
+    -720.0,
+    -61.7,
+    -522.0
+   ],
+   [
+    720.0,
+    -32.0,
+    378.0
+   ]
+  ],
+  "desk_frieze": [
+   [
+    -684.0,
+    -187.7,
+    -486.0
+   ],
+   [
+    684.0,
+    -61.7,
+    342.0
+   ]
+  ],
+  "dividers": [
+   [
+    -184.28,
+    -31.85,
+    29.73
+   ],
+   [
+    -30.4,
+    -24.57,
+    115.99
+   ]
+  ],
+  "inkwell": [
+   [
+    -201.27,
+    -32.0,
+    -362.37
+   ],
+   [
+    -133.53,
+    29.64,
+    -294.63
+   ]
+  ],
+  "lamp_body": [
+   [
+    269.08,
+    -32.0,
+    -241.92
+   ],
+   [
+    381.92,
+    114.07,
+    -138.08
+   ]
+  ],
+  "lamp_chimney": [
+   [
+    299.62,
+    96.25,
+    -220.38
+   ],
+   [
+    360.38,
+    271.7,
+    -159.62
+   ]
+  ],
+  "lamp_flame": [
+   [
+    323.17,
+    115.15,
+    -193.68
+   ],
+   [
+    336.83,
+    149.35,
+    -186.32
+   ]
+  ],
+  "letters": [
+   [
+    163.93,
+    -31.98,
+    -120.44
+   ],
+   [
+    475.33,
+    -19.45,
+    187.26
+   ]
+  ],
+  "logbook": [
+   [
+    371.49,
+    -31.62,
+    -2.46
+   ],
+   [
+    607.88,
+    -7.32,
+    220.62
+   ]
+  ],
+  "magnifier": [
+   [
+    383.4,
+    -31.97,
+    -233.66
+   ],
+   [
+    529.96,
+    -15.28,
+    -108.91
+   ]
+  ],
+  "neckcord": [
+   [
+    100.8,
+    -2.41,
+    -16.41
+   ],
+   [
+    121.41,
+    30.41,
+    16.41
+   ]
+  ],
+  "parallel_rule": [
+   [
+    -428.77,
+    -31.73,
+    -233.38
+   ],
+   [
+    -143.63,
+    -22.1,
+    -126.62
+   ]
+  ],
+  "pen": [
+   [
+    287.09,
+    -24.96,
+    -30.2
+   ],
+   [
+    338.19,
+    -18.3,
+    148.69
+   ]
+  ],
+  "pocket_watch": [
+   [
+    -178.77,
+    -31.74,
+    -144.77
+   ],
+   [
+    -47.1,
+    -19.51,
+    -69.52
+   ]
+  ],
+  "spectacles": [
+   [
+    442.21,
+    -7.28,
+    24.65
+   ],
+   [
+    600.06,
+    34.36,
+    191.86
+   ]
+  ],
+  "spyglass": [
+   [
+    -558.79,
+    -31.97,
+    -93.01
+   ],
+   [
+    -416.89,
+    10.74,
+    187.13
+   ]
+  ],
+  "stand": [
+   [
+    -49.15,
+    -31.77,
+    -37.08
+   ],
+   [
+    46.15,
+    -9.7,
+    37.08
+   ]
+  ]
+ },
+ "triangles": 275151,
+ "camera": {
+  "contract": {
+   "position": [
+    30,
+    55,
+    330
+   ],
+   "target": [
+    0,
+    8,
+    0
+   ],
+   "fov": 28
+  },
+  "suggested": {
+   "position": [
+    66,
+    55,
+    385
+   ],
+   "target": [
+    36,
+    8,
+    0
+   ],
+   "fov": 28,
+   "note": "at 16:9 the contract framing crops the neck end (x > 147); this one shows cork and seal"
+  }
+ }
+}
