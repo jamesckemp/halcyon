@@ -10,13 +10,13 @@ import { Log } from './ui/log.js';
 import { loadWorld } from './render/world.js';
 import { makeSim, GRID } from './sim/bridge.js';
 window.halcyonStarted = 1;
-const $ = i => document.getElementById(i), Q = new URLSearchParams(location.search), shot = Q.has('shot');
+const $ = i => document.getElementById(i), Q = new URLSearchParams(location.search), shot = Q.has('shot'), own = (o, k) => k !== null && Object.hasOwn(o, k) ? o[k] : undefined;
 const QUAL = {
   high: { msaa: 4, msaaRoom: 2, msaaMain: 2, pano: 4096, water: 1024, shadow: 4096, mesh: 256, bottleSeg: 224, refl: .5, photon: 1024, photonGrid: 360, dpr: 2, px: 3e6 },
   medium: { msaa: 4, msaaRoom: 0, msaaMain: 2, pano: 2048, water: 1024, shadow: 2048, mesh: 224, bottleSeg: 192, refl: .5, photon: 768, photonGrid: 260, dpr: 1.5, px: 3.2e6 },
   low: { msaa: 2, msaaRoom: 0, msaaMain: 2, pano: 2048, water: 512, shadow: 2048, mesh: 192, bottleSeg: 144, refl: .35, photon: 512, photonGrid: 180, dpr: 2, px: 1.5e6 } };
-const mobile = matchMedia('(pointer: coarse)').matches; const quality = QUAL[Q.get('q')] || QUAL[!mobile ? 'high' : Math.min(screen.width, screen.height) >= 768 ? 'medium' : 'low'];
-if (Q.has('set')) Object.assign(quality, JSON.parse(Q.get('set'))); // dev override
+const mobile = matchMedia('(pointer: coarse)').matches; const quality = own(QUAL, Q.get('q')) || QUAL[!mobile ? 'high' : Math.min(screen.width, screen.height) >= 768 ? 'medium' : 'low'];
+if (import.meta.env.DEV && Q.has('set')) Object.assign(quality, JSON.parse(Q.get('set'))); // for tools/, on the dev server only
 const canvas = $('gl'); let shown = 0, stall = 0; const load = (m, f) => { $('loadmsg').textContent = m; shown = Math.max(shown, f); $('bar').firstChild.style.width = shown * 100 + '%'; clearTimeout(stall); if (f < .9) stall = setTimeout(() => curtain('The download has stopped.', 'Try again'), 30000); };
 /** put the dark screen back up with a message, and a button to load the page again if asked */
 const curtain = (msg, retry) => { $('veil').classList.remove('done'); $('veil').classList.add('back'); $('veil').style.display = ''; $('ui').inert = true; $('loadmsg').textContent = msg; $('bar').hidden = true; if (retry && !$('again')) { const b = document.createElement('button'); b.id = 'again'; b.textContent = retry; b.onclick = () => location.reload(); $('veil').append(b); b.focus(); } };
@@ -24,11 +24,11 @@ const KEEP = 'halcyon-view'; // where the lens was when the graphics context was
 
 async function boot() {
   let E; try { E = new Engine(canvas, { ...GRID, quality }); } catch (e) { e.told = true; curtain('This scene needs WebGL 2, which this browser did not provide.'); throw e; } const refresh = watchRefresh();
-  const world = await loadWorld(E, load); $('bar').className = 'slow'; load('Filling the sea', .97); const first = WEATHER[Q.get('w')] ? Q.get('w') : 'breeze'; const sim = await makeSim(E, world, { manual: shot, weather: first }); if (sim.stub && !Q.has('stub')) throw new Error('the physics worker did not start'); const fx = new WeatherFX(E), snd = new Sound(), ctl = orbit(E.cam, canvas, { bounds: world.room?.room?.bounds });
+  const world = await loadWorld(E, load); $('bar').className = 'slow'; load('Filling the sea', .97); const first = own(WEATHER, Q.get('w')) ? Q.get('w') : 'breeze'; const sim = await makeSim(E, world, { manual: shot, weather: first }); if (sim.stub && !Q.has('stub')) throw new Error('the physics worker did not start'); const fx = new WeatherFX(E), snd = new Sound(), ctl = orbit(E.cam, canvas, { bounds: world.room?.room?.bounds });
   let name = first, W = structuredClone(WEATHER[name]), scale = 1; let turn = new Turn(W), lost = false, scaler = new Scaler(); const st = { time: 0, first: true };
   const H = window.H = { hold: v => hold(v), E, sim, fx, ctl, THREE, world, get W() { return W; } };
   H.setWeather = (n, instant) => { name = n; if (instant) turn = new Turn(W = structuredClone(WEATHER[n])); scaler.fresh(false); sim.setWeather(WEATHER[n], instant); const i = WEATHER_ORDER.indexOf(n); $('needle').style.left = (i + .5) / 6 * 100 + '%'; const r = document.querySelector(`#scale input[value=${n}]`); if (r) { r.checked = true; if ($('scale').contains(document.activeElement)) r.focus({ preventScroll: true }); } };
-  const size = () => { let d = +(Q.get('dpr') || Math.min(devicePixelRatio, quality.dpr)); if (!shot) d *= Math.min(1, Math.sqrt(quality.px / (innerWidth * innerHeight * d * d))); d *= scale; E.resize(Math.max(2, Math.round(innerWidth * d)), Math.max(2, Math.round(innerHeight * d))); };
+  const size = () => { let d = Math.min(3, Math.max(.25, +Q.get('dpr') || Math.min(devicePixelRatio, quality.dpr))); if (!shot) d *= Math.min(1, Math.sqrt(quality.px / (innerWidth * innerHeight * d * d))); d *= scale; E.resize(Math.max(2, Math.round(innerWidth * d)), Math.max(2, Math.round(innerHeight * d))); };
   // a narrow window needs the lens further back; a resized or turned one keeps its framing, and gets it back exactly when turned back
   const narrow = () => Math.max(1, 1.5 * innerHeight / innerWidth); let slim = narrow(), full = 0, kept = 0; const reach = d => kept = Math.min(1100, Math.max(48, full = d));
   addEventListener('resize', () => { scaler.fresh(); scaler.clear(); size(); const n = narrow(), k = n / slim; slim = n; if (k !== 1) { ctl.g.d = reach((ctl.g.d === kept ? full : ctl.g.d) * k); ctl.s.d = Math.min(1100, Math.max(48, ctl.s.d * k)); } }); size();

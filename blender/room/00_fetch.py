@@ -6,6 +6,7 @@ UA = {'User-Agent': 'asset-fetch/1.0'}
 def get(u):
     return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=120).read()
 def save(u, p):
+    if os.path.commonpath([os.path.realpath(p), os.path.realpath(D)]) != os.path.realpath(D): raise ValueError('outside the downloads folder: ' + p)
     if os.path.exists(p) and os.path.getsize(p) > 0: return
     os.makedirs(os.path.dirname(p), exist_ok=True)
     b = get(u); open(p + '.part', 'wb').write(b); os.replace(p + '.part', p)

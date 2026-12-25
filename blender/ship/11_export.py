@@ -92,7 +92,7 @@ with open(RAW, 'wb') as f:
     f.write(struct.pack('<I4s', len(js), b'JSON')); f.write(js)
     f.write(struct.pack('<I4s', len(blob), b'BIN\0')); f.write(blob)
 print('raw glb %.1f MB, %d tris, %d verts, %d materials, %d primitives in ship + %d furled nodes' % (os.path.getsize(RAW) / 1e6, tris, verts, len(materials), len(prims), len(furled)))
-r = subprocess.run(['npx', 'gltf-transform', 'meshopt', RAW, OUT, '--level', 'medium', '--quantize-position', '16', '--quantize-normal', '12',
+r = subprocess.run(['npx', '--no-install', 'gltf-transform', 'meshopt', RAW, OUT, '--level', 'medium', '--quantize-position', '16', '--quantize-normal', '12',
                     '--quantize-texcoord', '16', '--quantize-color', '8', '--quantization-volume', 'scene'], cwd=ROOT, capture_output=True, text=True)
 print(r.stdout[-1500:], r.stderr[-1500:])
 print('ship.glb %.2f MB' % (os.path.getsize(OUT) / 1e6))
